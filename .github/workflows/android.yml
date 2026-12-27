@@ -1,0 +1,200 @@
+name: WutInspector Android APK
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wutinspector-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools
+      - name: Install Android platform and build tools
+        run: sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+      - name: Compile, test, lint and assemble debug
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --console=plain :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: WutInspector-debug-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/lint-results-debug.html
+
+  release:
+    # Run signing in parallel with debug checks; both must pass for the workflow.
+    # Secrets are not provided to pull-request code or arbitrary branch builds.
+    if: github.repository == 'tanawutmalirum29-ux/WutInspector' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          cache-disabled: true
+      - name: Build signed WutInspector APK
+        env:
+          WUTINSPECTOR_KEYSTORE_BASE64: ${{ secrets.WUTINSPECTOR_KEYSTORE_BASE64 }}
+          WUTINSPECTOR_KEYSTORE_PASSWORD: ${{ secrets.WUTINSPECTOR_KEYSTORE_PASSWORD }}
+          WUTINSPECTOR_KEY_ALIAS: ${{ secrets.WUTINSPECTOR_KEY_ALIAS }}
+          WUTINSPECTOR_KEY_PASSWORD: ${{ secrets.WUTINSPECTOR_KEY_PASSWORD }}
+          WUTINSPECTOR_KEYSTORE_PATH: ${{ runner.temp }}/wutinspector-release.p12
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$WUTINSPECTOR_KEYSTORE_PATH"' EXIT
+          for secret in WUTINSPECTOR_KEYSTORE_BASE64 WUTINSPECTOR_KEYSTORE_PASSWORD WUTINSPECTOR_KEY_ALIAS WUTINSPECTOR_KEY_PASSWORD; do
+            if [ -z "${!secret:-}" ]; then echo "::error::Missing signing secret $secret"; exit 1; fi
+          done
+          printf '%s' "$WUTINSPECTOR_KEYSTORE_BASE64" | base64 --decode > "$WUTINSPECTOR_KEYSTORE_PATH"
+          unset WUTINSPECTOR_KEYSTORE_BASE64
+          expected=$(tr -d ':[:space:]' < signing/sha256.txt | tr '[:upper:]' '[:lower:]')
+          input_cert=$(keytool -exportcert -storetype PKCS12 -keystore "$WUTINSPECTOR_KEYSTORE_PATH" -storepass:env WUTINSPECTOR_KEYSTORE_PASSWORD -alias "$WUTINSPECTOR_KEY_ALIAS" | sha256sum | cut -d' ' -f1)
+          echo "Release key certificate SHA-256: $input_cert"
+          test "$input_cert" = "$expected" || { echo "::error::Stored key does not match pinned certificate"; exit 1; }
+          chmod +x gradlew
+          ./gradlew --no-daemon --console=plain :app:assembleRelease
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "${{ runner.temp }}/wutinspector-release.p12"
+      - name: Verify APK signer and record checksum
+        run: |
+          set -euo pipefail
+          mkdir -p distribution
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          cp "$apk" distribution/WutInspector.apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs distribution/WutInspector.apk > distribution/signer.txt
+          cat distribution/signer.txt
+          # Build tools 37 prints "V2 Signer:" instead of "Signer #1".
+          # Accept the versioned format while rejecting multiple distinct signers.
+          mapfile -t certs < <(awk 'tolower($0) ~ /signer.*certificate sha-256 digest:/ {sub(/^.*[Dd]igest:[[:space:]]*/, ""); gsub(/[:[:space:]]/, ""); print tolower($0)}' distribution/signer.txt | sort -u)
+          test "${#certs[@]}" -eq 1
+          actual="${certs[0]}"
+          echo "APK public certificate SHA-256: $actual"
+          expected=$(tr -d ':[:space:]' < signing/sha256.txt | tr '[:upper:]' '[:lower:]')
+          test "${#expected}" -eq 64
+          test "${#actual}" -eq 64
+          test "$actual" = "$expected" || { echo "::error::Release certificate does not match the pinned WutInspector certificate"; exit 1; }
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 4 distribution/WutInspector.apk
+          (cd distribution && sha256sum WutInspector.apk > SHA256SUMS.txt)
+          "${ANDROID_HOME}/build-tools/37.0.0/aapt2" dump badging distribution/WutInspector.apk > distribution/apk-metadata.txt
+          python3 - <<'PY'
+          import re, json
+          from pathlib import Path
+          badging=Path("distribution/apk-metadata.txt").read_text()
+          line=next((l for l in badging.splitlines() if l.strip().startswith("package:")), "")
+          print("Signed APK package metadata:",line)
+          fields=dict(re.findall(r"([A-Za-z0-9]+)='([^']*)'",line))
+          assert fields.get("name")=="com.wutinspector.app", "Unexpected APK application id"
+          code=fields.get("versionCode","")
+          version=fields.get("versionName","")
+          assert code.isdigit() and int(code)>0 and re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+",version), "Invalid APK version"
+          Path("distribution/version.json").write_text(json.dumps({"package":fields["name"],"versionCode":int(code),"versionName":version}))
+          PY
+          printf '%s\n' "$GITHUB_SHA" > distribution/source-commit.txt
+          cat distribution/signer.txt distribution/SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: WutInspector-signed-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 30
+          path: distribution/
+
+  publish:
+    name: Publish verified new version to GitHub Releases
+    needs: [debug, release]
+    if: github.repository == 'tanawutmalirum29-ux/WutInspector' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Download verified APK from this exact build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "WutInspector-signed-$GITHUB_SHA" --dir distribution
+      - name: Publish only an incremented app version (no asset replacement)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(cat distribution/source-commit.txt)" = "$GITHUB_SHA"
+          (cd distribution && sha256sum -c SHA256SUMS.txt)
+          version=$(python3 -c 'import json; print(json.load(open("distribution/version.json"))["versionName"])')
+          code=$(python3 -c 'import json; print(json.load(open("distribution/version.json"))["versionCode"])')
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $code =~ ^[1-9][0-9]*$ ]]
+          tag="v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if git diff --quiet "$tag" "$GITHUB_SHA" -- app/src/main app/build.gradle.kts build.gradle.kts settings.gradle.kts gradle.properties gradle/wrapper; then
+              echo "Release $tag already published; no application source changes."
+              exit 0
+            fi
+            echo "::error::Application changed with version $version already released. Increment versionName AND versionCode in app/build.gradle.kts; never overwrite the previous APK."
+            exit 1
+          fi
+          if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
+            echo "::error::Tag exists without a matching release; refusing to replace it."; exit 1
+          fi
+          python3 - "$version" "$code" <<'PY'
+          import re, subprocess, sys
+          version=tuple(map(int,sys.argv[1].split(".")))
+          code=int(sys.argv[2])
+          for tag in subprocess.check_output(["git","tag","-l","v*"],text=True).splitlines():
+              if not re.fullmatch(r"v\d+\.\d+\.\d+",tag): continue
+              previous=tuple(map(int,tag[1:].split(".")))
+              if previous >= version: raise SystemExit("New version must be greater than "+tag)
+              text=subprocess.check_output(["git","show",tag+":app/build.gradle.kts"],text=True)
+              match=re.search(r"\bversionCode\s*=\s*(\d+)", text)
+              if not match or int(match.group(1)) >= code:
+                  raise SystemExit("versionCode must increase past "+tag)
+          PY
+          mv distribution/WutInspector.apk "distribution/WutInspector-$version.apk"
+          (cd distribution && sha256sum "WutInspector-$version.apk" > SHA256SUMS-release.txt)
+          notes="Android APK signed with the pinned WutInspector certificate. Debug build, unit tests, lint and release APK verification passed. Source: $GITHUB_SHA. Device checks are reported independently; read actual QA evidence before treating this as production-ready."
+          channel=()
+          if [[ $version == 0.* ]]; then channel=(--prerelease); fi
+          gh release create "$tag" "distribution/WutInspector-$version.apk" distribution/SHA256SUMS-release.txt distribution/signer.txt distribution/source-commit.txt distribution/version.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "WutInspector $version" --notes "$notes" "${channel[@]}"
+          mkdir -p verified-download
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "WutInspector-$version.apk" --dir verified-download
+          cmp "distribution/WutInspector-$version.apk" "verified-download/WutInspector-$version.apk"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '.url'
