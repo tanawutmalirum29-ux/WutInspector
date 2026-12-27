@@ -60,6 +60,11 @@ class MainActivity:Activity() {
             v.setPadding(i.systemWindowInsetLeft,i.systemWindowInsetTop,i.systemWindowInsetRight,i.systemWindowInsetBottom);i
         }
         setContentView(root)
+        if(Build.VERSION.SDK_INT>=33){
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT){
+                if(!handleBack())finish()
+            }
+        }
         page(tr("กำลังเปิด WutInspector","Opening WutInspector"),"loading")
         work=executor.submit{
             // Recover only stopped/interrupted old sessions, never restart them.
@@ -405,14 +410,18 @@ class MainActivity:Activity() {
     }
     override fun onResume(){super.onResume();handler.post(refresh)}
     override fun onPause(){handler.removeCallbacks(refresh);super.onPause()}
-    @Deprecated("Legacy back handling for API 26")
-    override fun onBackPressed(){
-        if(screen=="report"&&SessionRecorderService.snapshot!=null){super.onBackPressed();return}
-        if(screen=="details"){showReport();return}
-        if(screen=="root"){more();return}
-        if(screen in setOf("working","export","loading")&&work?.isDone==false){toast(tr("กำลังทำงาน โปรดรอสักครู่","Working, please wait"));return}
-        if(screen!="home"){home();return}
-        super.onBackPressed()
+    private fun handleBack():Boolean{
+        if(screen=="report"&&SessionRecorderService.snapshot!=null)return false
+        if(screen=="details"){showReport();return true}
+        if(screen=="root"){more();return true}
+        if(screen in setOf("working","export","loading")&&work?.isDone==false){toast(tr("กำลังทำงาน โปรดรอสักครู่","Working, please wait"));return true}
+        if(screen!="home"){home();return true}
+        return false
     }
+    // API 33+ uses the platform OnBackInvokedDispatcher registered in onCreate.
+    // Legacy Activity callback remains solely for Android 8–12.
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    @Deprecated("Legacy back handling for APIs 26–32")
+    override fun onBackPressed(){if(!handleBack())super.onBackPressed()}
     override fun onDestroy(){handler.removeCallbacksAndMessages(null);generation++;work?.cancel(true);executor.shutdownNow();super.onDestroy()}
 }
