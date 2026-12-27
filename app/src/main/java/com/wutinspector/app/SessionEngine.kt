@@ -7,7 +7,7 @@ import java.time.Instant
 import java.util.UUID
 
 internal enum class SessionPhase { RECORDING, PAUSED, COMPLETED, INTERRUPTED }
-internal enum class SessionMarker { OPEN_TARGET, LOGIN_SCREEN, ACTION, ERROR, OFFLINE, ONLINE, TEST_COMPLETE }
+internal enum class SessionMarker { OPEN_TARGET, OPEN_MENU, FUNCTION_ACTION, OPEN_OVERLAY, OPEN_OTHER_APP, CHANGE_SETTINGS, LOGIN_SCREEN, ACTION, ERROR, OFFLINE, ONLINE, TEST_COMPLETE }
 internal data class SessionEvent(
     val id: String, val sequence: Int, val wallMs: Long, val elapsedMs: Long,
     val target: String, val type: String, val source: String, val details: JSONObject
@@ -15,7 +15,7 @@ internal data class SessionEvent(
     fun json() = JSONObject().put("schemaVersion",1).put("sessionId",id)
         .put("sequence",sequence).put("utc",Instant.ofEpochMilli(wallMs).toString())
         .put("elapsedRealtimeMs",elapsedMs).put("targetPackage",target)
-        .put("category",type).put("source",source).put("status","observed")
+        .put("category",type).put("source",source).put("status",if(type=="marker")"user-reported" else "observed")
         .put("details",details)
 }
 

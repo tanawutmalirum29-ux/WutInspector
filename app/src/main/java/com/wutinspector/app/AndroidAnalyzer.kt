@@ -117,8 +117,8 @@ internal class AndroidAnalyzer(private val context:Context) {
             .put("versionName",safeIdentifier(info.versionName)?: "unknown")
             .put("versionCode",vc).put("uid",if(installed && app!=null) app.uid else JSONObject.NULL)
             .put("minSdk",app?.minSdkVersion ?: JSONObject.NULL).put("targetSdk",app?.targetSdkVersion ?: JSONObject.NULL)
-            .put("permissions",permissions).put("components",components)
-            .put("componentInventoryTruncated",components.length()>=MAX_NAMES)
+            .put("permissions",permissions).put("permissionsInventoryTruncated",permissions.length()!=names.size).put("components",components)
+            .put("componentInventoryTruncated",components.length()!=info.activities.orEmpty().size+info.services.orEmpty().size+info.receivers.orEmpty().size+info.providers.orEmpty().size)
             .put("signerSha256",JSONArray(signers.map{sha256(it.toByteArray())}))
             .put("signerObservation",if(signers.isEmpty())"unavailable" else "Android PackageManager current signer; not proof of publisher trust")
         return Report(target,files,capabilities(),listOf(
