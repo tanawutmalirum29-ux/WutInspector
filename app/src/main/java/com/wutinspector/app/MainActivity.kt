@@ -28,6 +28,7 @@ class MainActivity:Activity() {
     private var savedUri:android.net.Uri?=null
     private var selectedLevel=ReportLevel.FULL
     private var selectedSession:File?=null
+    private var rootObservation:RootCapability.Observation?=null
     private var english=false
     private lateinit var root:LinearLayout
     private lateinit var content:LinearLayout
@@ -106,30 +107,34 @@ class MainActivity:Activity() {
     }
     private fun capabilityPage(){
         page(tr("ความสามารถ","Capabilities"))
-        add(text(analyzer.capabilities().toString(2),14f))
-        add(text(tr("ตรวจ Root: ขออนุญาตเพื่ออ่าน UID ของกระบวนการทดสอบเท่านั้น ไม่อ่านไฟล์แอปอื่น",
-            "Root probe: request permission to check the probe process UID only; no other app files are read."),14f,muted))
+        add(text(analyzer.capabilities().apply{rootObservation?.let{put("root",it.json())}}.toString(2),14f))
+        add(text(tr("ตรวจ Root: ขออนุญาตอ่าน UID ของกระบวนการทดสอบและสถานะ SELinux เท่านั้น ไม่อ่านไฟล์แอปอื่น",
+            "Root probe: check process UID and SELinux mode only; no other app files are read."),14f,muted))
         button(tr("ทดสอบสิทธิ์ Root (เลือกได้)","Probe root capability (optional)")){
             if(work?.isDone==false)return@button
             android.app.AlertDialog.Builder(this)
                 .setTitle(tr("ตรวจสิทธิ์ Root","Check root permission"))
-                .setMessage(tr("ใช้คำสั่งคงที่ id -u เท่านั้น ยกเลิกหรือปฏิเสธได้ ไม่มีการอ่านแอปเป้าหมาย",
-                    "Runs only fixed id -u. You can decline or cancel. No target app is read."))
+                .setMessage(tr("ใช้คำสั่งคงที่ id -u และ getenforce เท่านั้น ยกเลิกหรือปฏิเสธได้ ไม่มีการอ่านแอปเป้าหมาย",
+                    "Runs only fixed id -u and getenforce. Decline or cancel anytime. No target app is read."))
                 .setNegativeButton(tr("ยกเลิก","Cancel"),null)
                 .setPositiveButton(tr("ตรวจสอบ","Probe")){_,_->
                     val token=++generation
                     status.text=tr("กำลังตรวจ Root…","Checking root…")
                     work=executor.submit{
-                        val result=RootCapability.probe()
+                        val result=RootCapability.diagnostics()
                         runOnUiThread {
                             if(isDestroyed||token!=generation)return@runOnUiThread
                             work=null
-                            status.text="Root probe: "+result.name
+                            rootObservation=result;capabilityPage();status.text="Root: "+result.root.name+" • SELinux: "+result.selinux.name
                         }
                     }
                 }.show()
         }
-        button(tr("กลับ","Back")){home()}
+        button(tr("ยกเลิกการตรวจ Root","Cancel root probe")){
+            if(work?.isDone==false){++generation;work?.cancel(true);work=null;status.text=tr("ยกเลิกแล้ว","Cancelled")}
+        }
+        button(tr("ล้างผล Root","Clear root observation")){rootObservation=null;capabilityPage()}
+        button(tr("กลับ","Back")){if(work?.isDone==false){++generation;work?.cancel(true);work=null};home()}
     }
     private fun picker() {
         page(tr("เลือกแอปเป้าหมาย","Select a target"))
@@ -175,7 +180,7 @@ class MainActivity:Activity() {
             runOnUiThread{
                 if(isDestroyed||token!=generation)return@runOnUiThread
                 work=null
-                result.onSuccess{activeReport=it;savedUri=null;showReport()}
+                result.onSuccess{r->rootObservation?.let{r.capabilities.put("root",it.json())};activeReport=r;savedUri=null;showReport()}
                     .onFailure{page(tr("ตรวจสอบไม่สำเร็จ","Inspection failed"))
                         add(text(tr("APK ไม่ถูกต้อง ขนาดเกินขีดจำกัด หรือ Android ไม่อนุญาตให้อ่าน โปรดตรวจไฟล์หรือเลือกแอปใหม่",
                             "APK is invalid, exceeds limits, or Android denied access. Check the file or select another app.")))
