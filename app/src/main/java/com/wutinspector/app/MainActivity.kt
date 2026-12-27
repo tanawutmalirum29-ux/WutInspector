@@ -284,7 +284,7 @@ class MainActivity:Activity() {
         val target=activeReport?.target?.optString("package")?:return
         if(startingSession||SessionRecorderService.snapshot!=null)return
         startingSession=true;message(tr("กำลังเริ่มบันทึก…","Starting recording…"))
-        try{SessionRecorderService.command(this,SessionRecorderService.START,target)}
+        try{SessionRecorderService.command(this,SessionRecorderService.START,target,simpleFlow=true)}
         catch(_:Exception){startingSession=false;message(tr("เริ่มบันทึกไม่ได้","Could not start recording"));return}
         val deadline=android.os.SystemClock.elapsedRealtime()+6000
         fun waitStarted(){

@@ -41,7 +41,10 @@ class InspectorDeviceTest {
         try{
             assertTrue("Foreground recording begins",waitFor{SessionRecorderService.snapshot?.target==pkg})
             assertTrue("Fixture opens automatically",device.wait(Until.hasObject(By.text("Inspector test fixture")),10_000))
-            device.findObject(By.text("Increment")).click()
+            val increment=By.text(java.util.regex.Pattern.compile("(?i)increment"))
+            assertTrue(device.wait(Until.hasObject(increment),5_000))
+            device.findObject(increment).click()
+            assertTrue(device.wait(Until.hasObject(By.text("Counter: 1")),5_000))
             val id=SessionRecorderService.snapshot!!.id
             SessionRecorderService.command(context,SessionRecorderService.MARK,marker=SessionMarker.OPEN_MENU)
             assertTrue(waitFor{(SessionRecorderService.snapshot?.events?:0)>=2})
