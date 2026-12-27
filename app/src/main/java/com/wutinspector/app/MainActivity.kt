@@ -26,6 +26,7 @@ class MainActivity:Activity() {
     private var generation=0
     private var activeReport:Report?=null
     private var savedUri:android.net.Uri?=null
+    private var selectedLevel=ReportLevel.FULL
     private var english=false
     private lateinit var root:LinearLayout
     private lateinit var content:LinearLayout
@@ -166,7 +167,8 @@ class MainActivity:Activity() {
         add(text(tr("เวอร์ชัน ","Version ")+report.target.optString("versionName")+" • APK "+report.files.length(),15f,mint),card)
         add(text(tr("ข้อมูลที่สังเกตได้ ไม่ใช่คำตัดสินว่าแอปปลอดภัยหรือเป็นมัลแวร์","Observed metadata, not a malware or safety verdict."),14f,muted),card)
         add(card)
-        button(tr("บันทึกรายงาน ZIP","Save report ZIP")){saveReport()}
+        button(tr("บันทึกรายงาน ZIP","Save report ZIP")){exportOptions()}
+        button(tr("แผนผังสถาปัตยกรรม","Architecture map")){architecturePage()}
         savedUri?.let{uri->button(tr("แชร์ ZIP ที่บันทึกแล้ว","Share saved ZIP")){
             val share=Intent(Intent.ACTION_SEND).apply {type="application/zip";putExtra(Intent.EXTRA_STREAM,uri)
                 clipData=android.content.ClipData.newUri(contentResolver,"WutInspector report",uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}
@@ -178,11 +180,37 @@ class MainActivity:Activity() {
         val preview=report.preview()
         add(text(preview.take(80000)+if(preview.length>80000) "\n[Preview truncated; ZIP contains full bounded report]" else "",13f))
     }
+    private fun architecturePage(){
+        val report=activeReport?:return
+        page(tr("แผนผังสถาปัตยกรรม","Architecture map"))
+        add(text(tr("ข้อมูลจริง / ข้อสันนิษฐาน / ยังไม่ทราบ — ไม่ใช่ Call Graph ของโค้ด",
+            "Observed / Inferred / Unknown — not a code call graph"),14f,muted))
+        add(text(ArchitectureMapper.markdown(ArchitectureMapper.build(report)),13f))
+        button(tr("กลับรายงาน","Back to report")){showReport()}
+    }
+    private fun exportOptions(){
+        val report=activeReport?:return
+        page(tr("เลือกระดับรายงาน ZIP","Choose ZIP report level"))
+        for(level in ReportLevel.entries){
+            val card=panel()
+            add(text(level.label,18f,white,true),card)
+            val explanation=when(level){
+                ReportLevel.QUICK->tr("สรุปขนาดเล็กและขอบเขต","Small summary and limitations")
+                ReportLevel.FULL->tr("ข้อมูลที่ตรวจพบและแผนผังพร้อมหลักฐาน","Observed metadata, architecture and evidence")
+                ReportLevel.DEVELOPER->tr("ไฟล์สำหรับนักพัฒนา แยกส่วนที่ยังไม่ทราบอย่างชัดเจน","Developer package; unknown fields explicitly labeled")
+            }
+            add(text(explanation,14f,muted),card)
+            button(tr("เลือกระดับนี้","Choose this level"),card){selectedLevel=level;saveReport()}
+            add(card)
+        }
+        add(text(tr("โปรดตรวจสอบรายงานก่อนแชร์; ไม่มีการอัปโหลดอัตโนมัติ","Review the report before sharing; no automatic uploads"),13f,muted))
+        button(tr("กลับ","Back")){showReport()}
+    }
     private fun saveReport(){
         val report=activeReport?:return
         val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply{
             addCategory(Intent.CATEGORY_OPENABLE);type="application/zip"
-            putExtra(Intent.EXTRA_TITLE,"WutInspector-"+report.target.optString("package")+"-report.zip")
+            putExtra(Intent.EXTRA_TITLE,"WutInspector-"+report.target.optString("package")+"-"+selectedLevel.name.lowercase()+"-report.zip")
         }
         try{ @Suppress("DEPRECATION") startActivityForResult(intent,101) }
         catch(_:Exception){Toast.makeText(this,tr("ไม่พบตัวเลือกไฟล์","No document picker available"),Toast.LENGTH_LONG).show()}
@@ -206,7 +234,8 @@ class MainActivity:Activity() {
                 if(work?.isDone==false)return
                 status.text=tr("กำลังบันทึก ZIP","Saving ZIP")
                 work=executor.submit{
-                    val ok=runCatching{requireNotNull(contentResolver.openOutputStream(uri,"wt")).use{report.writeZip(it)}}.isSuccess
+                    val level=selectedLevel
+                    val ok=runCatching{requireNotNull(contentResolver.openOutputStream(uri,"wt")).use{StudioExport.write(report,level,it)}}.isSuccess
                     runOnUiThread{
                         if(isDestroyed)return@runOnUiThread
                         work=null
