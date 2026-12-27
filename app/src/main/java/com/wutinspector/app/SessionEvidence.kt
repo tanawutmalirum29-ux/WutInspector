@@ -33,6 +33,16 @@ internal object SessionEvidence {
                 .put("notes","Comparison within one session only. Cross-session/causal behavior remains unknown.")
         }
     }
+    fun compare(before:Data,after:Data):JSONObject{
+        require(before.target!=null&&before.target==after.target&&before.sessionId!=after.sessionId&&before.rows.isNotEmpty()&&after.rows.isNotEmpty()){"Comparable completed sessions required"}
+        return JSONObject().put("status","observed comparison of two selected completed sessions")
+            .put("scope","user markers and device RAM/connectivity; no target function attribution")
+            .put("beforeSession",before.sessionId).put("afterSession",after.sessionId)
+            .put("before",before.withinSession()).put("after",after.withinSession())
+            .put("markerCountDelta",after.count("marker")-before.count("marker"))
+            .put("connectivityTransitionDelta",after.count("device_connectivity")-before.count("device_connectivity"))
+            .put("limitation","Differences do not establish causality, server dependency or internal function execution.")
+    }
     fun parse(text:String?,target:String):Data{
         if(text.isNullOrBlank())return Data(emptyList(),null,null,null,null)
         require(text.toByteArray(Charsets.UTF_8).size<=4*1024*1024){"Session exceeds export limit"}
