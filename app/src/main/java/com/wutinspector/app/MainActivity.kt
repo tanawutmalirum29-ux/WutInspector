@@ -106,6 +106,28 @@ class MainActivity:Activity() {
     private fun capabilityPage(){
         page(tr("ความสามารถ","Capabilities"))
         add(text(analyzer.capabilities().toString(2),14f))
+        add(text(tr("ตรวจ Root: ขออนุญาตเพื่ออ่าน UID ของกระบวนการทดสอบเท่านั้น ไม่อ่านไฟล์แอปอื่น",
+            "Root probe: request permission to check the probe process UID only; no other app files are read."),14f,muted))
+        button(tr("ทดสอบสิทธิ์ Root (เลือกได้)","Probe root capability (optional)")){
+            if(work?.isDone==false)return@button
+            android.app.AlertDialog.Builder(this)
+                .setTitle(tr("ตรวจสิทธิ์ Root","Check root permission"))
+                .setMessage(tr("ใช้คำสั่งคงที่ id -u เท่านั้น ยกเลิกหรือปฏิเสธได้ ไม่มีการอ่านแอปเป้าหมาย",
+                    "Runs only fixed id -u. You can decline or cancel. No target app is read."))
+                .setNegativeButton(tr("ยกเลิก","Cancel"),null)
+                .setPositiveButton(tr("ตรวจสอบ","Probe")){_,_->
+                    val token=++generation
+                    status.text=tr("กำลังตรวจ Root…","Checking root…")
+                    work=executor.submit{
+                        val result=RootCapability.probe()
+                        runOnUiThread {
+                            if(isDestroyed||token!=generation)return@runOnUiThread
+                            work=null
+                            status.text="Root probe: "+result.name
+                        }
+                    }
+                }.show()
+        }
         button(tr("กลับ","Back")){home()}
     }
     private fun picker() {
