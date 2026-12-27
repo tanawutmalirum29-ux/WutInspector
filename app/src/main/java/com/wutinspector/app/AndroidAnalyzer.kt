@@ -1,0 +1,108 @@
+package com.wutinspector.app
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+internal class AndroidAnalyzer(private val context:Context) {
+    private val pm=context.packageManager
+    data class Target(val label:String,val packageName:String)
+    private val flags = PackageManager.GET_PERMISSIONS or PackageManager.GET_ACTIVITIES or
+        PackageManager.GET_SERVICES or PackageManager.GET_RECEIVERS or PackageManager.GET_PROVIDERS or
+        if(Build.VERSION.SDK_INT>=28) PackageManager.GET_SIGNING_CERTIFICATES else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+
+    fun apps():List<Target> {
+        val intent=Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        @Suppress("DEPRECATION")
+        val visible=pm.queryIntentActivities(intent,0).mapNotNull {
+            val app=it.activityInfo?.applicationInfo ?: return@mapNotNull null
+            val name=safeIdentifier(app.packageName) ?: return@mapNotNull null
+            Target(it.loadLabel(pm).toString().take(100),name)
+        }
+        return (visible+Target("WutInspector",context.packageName)).distinctBy{it.packageName}.sortedBy{it.label.lowercase()}
+    }
+    fun capabilities() = JSONObject().put("androidApi",Build.VERSION.SDK_INT)
+        .put("staticAnalyzer","available")
+        .put("installedPicker","visible launcher apps plus WutInspector; Android package visibility applies")
+        .put("apkImport","available through SAF")
+        .put("root","not requested; root privileges not used or assumed")
+        .put("network","not collected").put("runtime","not collected").put("privateFiles","not collected")
+        .put("internetPermission",false)
+
+    fun installed(packageName:String):Report {
+        require(safeIdentifier(packageName)!=null)
+        @Suppress("DEPRECATION")
+        val info=pm.getPackageInfo(packageName,flags)
+        val app=requireNotNull(info.applicationInfo)
+        val paths=listOf(app.sourceDir)+app.splitSourceDirs.orEmpty().toList()
+        require(paths.size in 1..128) { "Too many split APK files" }
+        val total=paths.sumOf{File(it).length()}
+        require(total in 1..MAX_APK_BYTES) { "APK files exceed the size limit" }
+        val files=JSONArray()
+        paths.forEachIndexed { index,path ->
+            checkCancelled()
+            val inventory=ApkInventory.read(File(path))
+            files.put(inventory.json().put("part",if(index==0)"base" else "split-"+index))
+        }
+        return report(info,files,true)
+    }
+
+    fun imported(file:File):Report {
+        val inventory=ApkInventory.read(file)
+        @Suppress("DEPRECATION")
+        val info=pm.getPackageArchiveInfo(file.absolutePath,flags) ?: error("Android could not parse this APK")
+        return report(info,JSONArray().put(inventory.json().put("part","imported")),false)
+    }
+
+    private fun report(info:PackageInfo,files:JSONArray,installed:Boolean):Report {
+        val permissions=JSONArray()
+        val names=info.requestedPermissions.orEmpty()
+        require(names.size<=MAX_NAMES) { "Too many declared permissions" }
+        names.forEachIndexed{ i, name ->
+            safeIdentifier(name)?.let{
+                val grant=if(installed) {
+                    val flag=info.requestedPermissionsFlags?.getOrNull(i)
+                    if(flag==null) "unknown" else if(flag and PackageInfo.REQUESTED_PERMISSION_GRANTED != 0) "granted" else "not-granted"
+                } else "not-applicable"
+                permissions.put(JSONObject().put("name",it).put("grant",grant))
+            }
+        }
+        val components=JSONArray()
+        fun add(kind:String,name:String?,exported:Boolean,enabled:Boolean) {
+            if(components.length()>=MAX_NAMES) return
+            val id=safeIdentifier(name) ?: return
+            components.put(JSONObject().put("kind",kind).put("name",id).put("exported",exported).put("enabled",enabled))
+        }
+        info.activities.orEmpty().forEach{add("activity",it.name,it.exported,it.enabled)}
+        info.services.orEmpty().forEach{add("service",it.name,it.exported,it.enabled)}
+        info.receivers.orEmpty().forEach{add("receiver",it.name,it.exported,it.enabled)}
+        info.providers.orEmpty().forEach{add("provider",it.name,it.exported,it.enabled)}
+        @Suppress("DEPRECATION")
+        val signers=if(Build.VERSION.SDK_INT>=28) info.signingInfo?.apkContentsSigners.orEmpty() else info.signatures.orEmpty()
+        val app=info.applicationInfo
+        @Suppress("DEPRECATION")
+        val vc=if(Build.VERSION.SDK_INT>=28) info.longVersionCode else info.versionCode.toLong()
+        val target=JSONObject().put("package",safeIdentifier(info.packageName)?:error("Invalid package identifier"))
+            .put("source",if(installed)"installed" else "imported-apk")
+            .put("versionName",safeIdentifier(info.versionName)?: "unknown")
+            .put("versionCode",vc).put("uid",if(installed && app!=null) app.uid else JSONObject.NULL)
+            .put("minSdk",app?.minSdkVersion ?: JSONObject.NULL).put("targetSdk",app?.targetSdkVersion ?: JSONObject.NULL)
+            .put("permissions",permissions).put("components",components)
+            .put("componentInventoryTruncated",components.length()>=MAX_NAMES)
+            .put("signerSha256",JSONArray(signers.map{sha256(it.toByteArray())}))
+            .put("signerObservation",if(signers.isEmpty())"unavailable" else "Android PackageManager current signer; not proof of publisher trust")
+        return Report(target,files,capabilities(),listOf(
+            "Static metadata only; APK is not executed, extracted or installed.",
+            "Package visibility limits installed app discovery; use APK import for other authorized packages.",
+            "Permission grants reflect installed target at scan time only; imported APK has no grants.",
+            "No root, private app data, network, runtime, memory dump or raw logs collected.",
+            "Manifest values, provider paths, arbitrary labels and external filenames omitted.",
+            "Signer digest is evidence, not malware or authenticity verdict; native inventory is ZIP name metadata."
+        ))
+    }
+}
