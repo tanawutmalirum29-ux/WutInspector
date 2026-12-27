@@ -51,7 +51,7 @@ internal object ApkInventory {
             while(true) { checkCancelled(); val n=input.read(buf); if(n<0) break; total+=n
                 require(total<=MAX_APK_BYTES) { "APK exceeds the size limit" }; digest.update(buf,0,n) }
         }
-        var count=0; var hasManifest=false; var truncated=false
+        var count=0; var hasManifest=false; var truncated=false; var nameChars=0L
         val dex=linkedSetOf<String>(); val libs=linkedSetOf<String>(); val abis=linkedSetOf<String>()
         val names=HashSet<String>()
         ZipFile(file).use { zip ->
@@ -61,6 +61,7 @@ internal object ApkInventory {
                 val entry=iterator.nextElement()
                 check(++count<=MAX_ENTRIES) { "Too many APK ZIP entries" }
                 val name=entry.name
+                nameChars+=name.length;require(nameChars<=4_000_000) { "APK ZIP names exceed limit" }
                 require(name.length<=1024 && !name.startsWith("/") && !name.contains('\\') &&
                     name.split('/').none { it==".." || it=="." } &&
                     name.none { it.code<32 || it.code==127 }) { "Unsafe APK ZIP entry" }

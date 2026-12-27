@@ -69,8 +69,14 @@ internal class AndroidAnalyzer(private val context:Context) {
                 @Suppress("DEPRECATION")
                 val partInfo=if(part==base) info else pm.getPackageArchiveInfo(part.file.absolutePath,flags)
                 require(partInfo==null||partInfo.packageName==info.packageName){"Bundle contains a different package"}
+                @Suppress("DEPRECATION")
+                fun certs(p:PackageInfo)=if(Build.VERSION.SDK_INT>=28) p.signingInfo?.apkContentsSigners.orEmpty().map{sha256(it.toByteArray())}.toSet() else p.signatures.orEmpty().map{sha256(it.toByteArray())}.toSet()
+                val baseCert=certs(info)
+                val partCert=partInfo?.let{certs(it)}.orEmpty()
+                require(baseCert.isEmpty()||partCert.isEmpty()||baseCert==partCert){"Bundle contains mismatching signer"}
                 files.put(inventory.json().put("part",if(part==base)"base" else "split-"+index)
-                    .put("packageValidation",if(partInfo!=null)"package matched base" else "unavailable; Android could not parse split independently"))
+                    .put("packageValidation",if(partInfo!=null)"package matched base" else "unavailable; Android could not parse split independently")
+                    .put("signerValidation",if(baseCert.isNotEmpty()&&partCert.isNotEmpty())"matched current signer digests" else "unavailable"))
             }
             val output=report(info,files,false)
             output.target.put("source","imported-apk-set").put("manifestScope","base only; split declarations and signatures not independently verified")

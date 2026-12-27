@@ -43,7 +43,7 @@ class MainActivity:Activity() {
         super.onCreate(state)
         english=getPreferences(MODE_PRIVATE).getBoolean("english",false)
         // An interrupted import is private and never retained.
-        cacheDir.listFiles()?.filter{it.name.startsWith("inspection-") && it.name.endsWith(".apk")}?.forEach{it.delete()}
+        cacheDir.listFiles()?.filter{it.name.startsWith("inspection-") && (it.name.endsWith(".apk")||it.name.startsWith("inspection-bundle-"))}?.forEach{it.deleteRecursively()}
         root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(Color.rgb(16,23,32))}
         root.setOnApplyWindowInsetsListener{v,i ->
             @Suppress("DEPRECATION")
