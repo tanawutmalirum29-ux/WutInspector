@@ -88,7 +88,9 @@ internal object StudioExport {
     fun documents(report:Report,level:ReportLevel,session:String?=null):LinkedHashMap<String,String>{
         val map=ArchitectureMapper.build(report)
         val manifest=report.manifest().put("reportLevel",level.name.lowercase()).put("evidenceSchema",1)
-        val result=linkedMapOf("manifest.json" to manifest.toString(2),"summary.md" to report.summary())
+        val sessionData=if(level==ReportLevel.DEVELOPER)SessionEvidence.parse(session,report.target.optString("package"))else SessionEvidence.parse(null,report.target.optString("package"))
+        val collector=report.capabilities.optJSONObject("sessionObservations")?.takeIf{sessionData.rows.isNotEmpty()}
+        val result=linkedMapOf("manifest.json" to manifest.toString(2),"summary.md" to report.summary(sessionData.summary(collector)))
         if(level==ReportLevel.QUICK) return result
         result["device_info.json"]=JSONObject().put("androidApi",report.capabilities.optInt("androidApi",-1))
             .put("deviceIdentifiers","not collected").toString(2)
@@ -124,14 +126,38 @@ internal object StudioExport {
         result["class_inventory.json"]=inventory("bounded declared class identifiers",listOf("classes","declaredClasses","classesTruncated")).toString(2)
         result["method_inventory.json"]=inventory("declared method counts and referenced counts; no method bodies or names",
             listOf("declaredMethods","headerCounts","methodIdsNotDeclaredInThisDex","declaredFields")).toString(2)
-        result["native_inventory.json"]=report.files.toString(2)
+        val native=JSONArray();val resources=JSONArray()
+        var classSample=0;var ambiguousSample=0
+        for(i in 0 until report.files.length()){
+            val part=report.files.optJSONObject(i)?:continue
+            val advanced=part.optJSONObject("advancedStructure")
+            native.put(JSONObject().put("apkPart",part.optString("part")).put("abis",part.optJSONArray("abis")?:JSONArray())
+                .put("libraryEntries",part.optJSONArray("nativeLibraries")?:JSONArray())
+                .put("elfHeaders",advanced?.optJSONArray("native")?:JSONArray())
+                .put("status",if(advanced?.has("native")==true)"header inventory only" else "headers unavailable")
+                .put("limits","No symbols, JNI associations, function bodies or loaded-library traces."))
+            resources.put(JSONObject().put("apkPart",part.optString("part")).put("counts",part.optJSONObject("resourceInventory")?:JSONObject().put("status","unknown")))
+            val ds=advanced?.optJSONArray("dex")?:continue
+            for(j in 0 until ds.length()){
+                val classes=ds.optJSONObject(j)?.optJSONArray("classes")?:continue
+                for(k in 0 until classes.length()){
+                    val name=classes.optJSONObject(k)?.optString("name")?.substringAfterLast('.')?.substringAfterLast('/')?.removeSuffix(";")?:continue
+                    if(name.isEmpty())continue
+                    classSample++
+                    if(name.length<=2||name.matches(Regex("[Il1O0]{4,}")))ambiguousSample++
+                }
+            }
+        }
+        result["native_inventory.json"]=native.toString(2)
+        result["resource_inventory.json"]=resources.toString(2)
+        result["obfuscation_indicators.json"]=JSONObject().put("status",if(classSample>0)"inferred indicator only" else "unknown")
+            .put("sampledClassNames",classSample).put("shortOrAmbiguousNames",ambiguousSample)
+            .put("limitation","Bounded name sample, not proof of obfuscation, no semantic reconstruction.").toString(2)
         result["call_graph.json"]=unavailable("Function bodies and call edges not observed.").toString(2)
         val markers=JSONArray()
         val connection=JSONArray()
         val evidence=map.getJSONArray("evidence")
-        val sessionText=session?.takeIf{it.toByteArray(Charsets.UTF_8).size<=4*1024*1024}
-        val rows=sessionText?.lineSequence()?.filter{it.isNotBlank()}?.map{JSONObject(it)}?.toList().orEmpty()
-        require(rows.size<=2049)
+        val rows=sessionData.rows
         for((index,row) in rows.withIndex()){
             require(row.optString("targetPackage")==report.target.optString("package"))
             val id="session-"+row.optString("sessionId")+"-"+row.optInt("sequence")
@@ -153,14 +179,24 @@ internal object StudioExport {
         result["runtime_timeline.jsonl"]=if(rows.isEmpty())"" else rows.joinToString("\n",postfix="\n"){it.toString()}
         result["evidence_index.json"]=evidence.toString(2)
         result["filesystem_changes.jsonl"]=""
-        result["network_summary.json"]=JSONObject().put("targetTraffic","unknown")
-            .put("scope","device connectivity only; no IP/domain/port/payload collected")
-            .put("deviceTransitions",connection).toString(2)
-        result["session_comparison.json"]=unavailable("No second comparable session attached.").toString(2)
+        result["network_summary.json"]=JSONObject().put("targetTraffic","not measured at app level; UID aggregate may be available")
+            .put("scope","device connectivity and optional UID aggregate only; no IP/domain/port/payload collected")
+            .put("deviceTransitions",connection).put("uidNetwork",collector?.optJSONObject("uidNetwork")?:unavailable("UID aggregate not collected")).toString(2)
+        result["runtime_observations.json"]=JSONObject().put("source","selected authorized target lifecycle from Android UsageStats when available")
+            .put("lifecycle",collector?.optJSONObject("lifecycle")?:unavailable("No OS usage lifecycle observation attached"))
+            .put("deviceRamSamples",sessionData.count("device_memory")).toString(2)
+        result["session_comparison.json"]=sessionData.withinSession().put("crossSessionComparison","unknown; no second session attached").toString(2)
         result["feature_specifications.md"]="# Clean-room feature specifications\nNo feature behavior established by this static report.\nFor each authorized observed feature document purpose, inputs, outputs, steps, evidence IDs, dependency on network/root (unknown until measured), public Android APIs, constraints and confidence. Do not copy implementation or access-control logic.\n"
         result["implementation_plan.md"]="# Independent implementation plan\n1. Define desired user-facing behavior from authorized observations.\n2. Design original UI and interfaces using public Android APIs.\n3. Implement and verify using owned fixtures; preserve authorization boundaries.\n4. Record tests and unknowns.\nNo generated source or presumed original code.\n"
         manifest.put("uncollectedStreams",JSONArray(if(rows.isEmpty())listOf("runtime_timeline.jsonl","filesystem_changes.jsonl") else listOf("filesystem_changes.jsonl")))
         manifest.put("sessionAttached",rows.isNotEmpty())
+        if(rows.isNotEmpty()){
+            manifest.put("type","inspection-with-session")
+                .put("sessionId",sessionData.sessionId).put("sessionStartUtc",rows.first().optString("utc"))
+                .put("sessionEndUtc",rows.last().optString("utc"))
+                .put("sessionEvents",rows.size)
+                .put("droppedEvents",rows.last().optJSONObject("details")?.optInt("droppedEvents",0)?:JSONObject.NULL)
+        }
         result["manifest.json"]=manifest.toString(2)
         return result
     }

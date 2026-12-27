@@ -34,7 +34,7 @@ class ArchitectureTest {
         val docs=StudioExport.documents(report,ReportLevel.DEVELOPER,session)
         assertTrue(docs.getValue("runtime_timeline.jsonl").contains("OPEN_MENU"))
         assertTrue(docs.getValue("feature_catalog.json").contains("user-reported"))
-        assertEquals("unknown",JSONObject(docs.getValue("network_summary.json")).getString("targetTraffic"))
+        assertTrue(JSONObject(docs.getValue("network_summary.json")).getString("targetTraffic").contains("not measured"))
         assertThrows(IllegalArgumentException::class.java){StudioExport.documents(report,ReportLevel.DEVELOPER,session.replace("com.fixture.app","com.other.app"))}
     }
     @Test fun developerPackageHasRequiredEntriesAndDoesNotInventUnknownEvents(){
