@@ -2,6 +2,7 @@ package com.wutinspector.app
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.core.app.ActivityScenario
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
@@ -14,30 +15,47 @@ import java.io.ByteArrayOutputStream
 
 @RunWith(AndroidJUnit4::class)
 class InspectorDeviceTest {
+    private fun waitFor(test:()->Boolean):Boolean{
+        repeat(100){if(test())return true;Thread.sleep(200)}
+        return false
+    }
+    private fun selectTarget(device:UiDevice,packageName:String){
+        assertTrue(device.wait(Until.hasObject(By.text("เลือกแอปในเครื่อง")),10_000))
+        device.findObject(By.text("เลือกแอปในเครื่อง")).click()
+        assertTrue(device.wait(Until.hasObject(By.clazz("android.widget.EditText")),8_000))
+        device.findObject(By.clazz("android.widget.EditText")).text=packageName
+        val target=By.desc("วิเคราะห์ "+packageName)
+        assertTrue(device.wait(Until.hasObject(target),8_000))
+        device.findObject(target).click()
+        assertTrue(device.wait(Until.hasObject(By.text("ส่งออก ZIP")),35_000))
+        assertTrue(device.hasObject(By.text(packageName)))
+    }
     @Test fun interactiveSessionOnDevice(){
         val inst=InstrumentationRegistry.getInstrumentation()
         val context=inst.targetContext
         val device=UiDevice.getInstance(inst)
-        context.startActivity(SessionActivity.intent(context,"com.wutinspector.fixture").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        val consent=By.text("ฉันได้รับอนุญาตให้ตรวจสอบแอปนี้")
-        assertTrue(device.wait(Until.hasObject(consent),8_000))
-        device.findObject(consent).click()
-        device.findObject(By.text("เริ่มบันทึก / Start")).click()
-        fun waitFor(test:()->Boolean):Boolean{
-            repeat(50){if(test())return true;Thread.sleep(200)}
-            return false
-        }
-        try {
-            assertTrue("Foreground recording begins",waitFor{SessionRecorderService.snapshot?.target=="com.wutinspector.fixture"})
+        val pkg="com.wutinspector.fixture"
+        context.startActivity(Intent(context,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        selectTarget(device,pkg)
+        device.findObject(By.text("เริ่มบันทึกการทดลอง")).click()
+        try{
+            assertTrue("Foreground recording begins",waitFor{SessionRecorderService.snapshot?.target==pkg})
+            assertTrue("Fixture opens automatically",device.wait(Until.hasObject(By.text("Inspector test fixture")),10_000))
+            device.findObject(By.text("Increment")).click()
             val id=SessionRecorderService.snapshot!!.id
             SessionRecorderService.command(context,SessionRecorderService.MARK,marker=SessionMarker.OPEN_MENU)
-            assertTrue(waitFor{SessionRecorderService.snapshot!!.events>=2})
+            assertTrue(waitFor{(SessionRecorderService.snapshot?.events?:0)>=2})
             SessionRecorderService.command(context,SessionRecorderService.PAUSE)
             assertTrue(waitFor{SessionRecorderService.snapshot?.phase==SessionPhase.PAUSED})
             SessionRecorderService.command(context,SessionRecorderService.RESUME)
             assertTrue(waitFor{SessionRecorderService.snapshot?.phase==SessionPhase.RECORDING})
             SessionRecorderService.command(context,SessionRecorderService.CUSTOM_MARK,customNumber=37)
-            SessionRecorderService.command(context,SessionRecorderService.STOP)
+            device.pressBack()
+            if(!device.wait(Until.hasObject(By.text("หยุดและส่งออก ZIP")),5_000)){
+                context.startActivity(Intent(context,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            }
+            assertTrue(device.wait(Until.hasObject(By.text("หยุดและส่งออก ZIP")),10_000))
+            device.findObject(By.text("หยุดและส่งออก ZIP")).click()
             assertTrue(waitFor{SessionRecorderService.snapshot==null})
             val store=SessionRecorderService.storage(context)
             val file=store.files().single{it.name==id+".jsonl"}
@@ -45,8 +63,11 @@ class InspectorDeviceTest {
             assertTrue(rows.any{it.optJSONObject("details")?.optString("label")=="OPEN_MENU"})
             assertTrue(rows.any{it.optJSONObject("details")?.optInt("markerNumber")==37})
             assertEquals("session_end",rows.last().optString("category"))
-            val out=ByteArrayOutputStream();store.export(file,out)
-            assertTrue(out.size()>0)
+            assertTrue("Completed session produces actual ZIP",waitFor{
+                LocalReportExport(context).latest()?.let { prepared ->
+                    java.util.zip.ZipFile(prepared.file).use{zip->zip.getInputStream(zip.getEntry("runtime_timeline.jsonl")).bufferedReader().use{it.readText().contains(id)}}
+                }?:false
+            })
         }finally{SessionRecorderService.command(context,SessionRecorderService.STOP)}
     }
     @Test fun staticInspectionAndUi(){
@@ -79,14 +100,25 @@ class InspectorDeviceTest {
             val out=ByteArrayOutputStream();imported.writeZip(out);assertTrue(out.size()>0)
         }finally{f.delete()}
         val device=UiDevice.getInstance(inst)
-        context.startActivity(Intent(context,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        assertTrue(device.wait(Until.hasObject(By.text("เลือกแอปในเครื่อง")),8_000))
-        device.findObject(By.text("เลือกแอปในเครื่อง")).click()
-        assertTrue(device.wait(Until.hasObject(By.clazz("android.widget.EditText")),8_000))
-        device.findObject(By.clazz("android.widget.EditText")).text=context.packageName
-        assertTrue(device.wait(Until.hasObject(By.text("ตรวจสอบ")),8_000))
-        device.findObject(By.text("ตรวจสอบ")).click()
-        assertTrue(device.wait(Until.hasObject(By.text("บันทึกรายงาน ZIP")),25_000))
-        assertTrue(device.hasObject(By.text(context.packageName)))
+        ActivityScenario.launch(MainActivity::class.java).use{scenario->
+            selectTarget(device,context.packageName)
+            // Regression for user's activity/process recreation: restore durable
+            // report and exact report screen, not an empty home page.
+            scenario.recreate()
+            assertTrue(device.wait(Until.hasObject(By.text("ส่งออก ZIP")),15_000))
+            assertTrue(device.hasObject(By.text(context.packageName)))
+            device.findObject(By.text("ส่งออก ZIP")).click()
+            assertTrue("Real prepared ZIP on the primary button",waitFor{LocalReportExport(context).latest()!=null})
+            val prepared=requireNotNull(LocalReportExport(context).latest())
+            ReportZipIntegrity.verify(prepared.file)
+            java.util.zip.ZipFile(prepared.file).use{zip->
+                assertNotNull(zip.getEntry("app_structure.json"))
+                assertNotNull(zip.getEntry("checksums.sha256"))
+            }
+            assertTrue("Share chooser launched",waitFor{device.currentPackageName!=context.packageName})
+            device.pressBack()
+            assertTrue(device.wait(Until.hasObject(By.text("ส่งออก ZIP")),10_000))
+            assertEquals(context.packageName,LocalReportStore(context).load()?.target?.optString("package"))
+        }
     }
 }
