@@ -49,6 +49,11 @@ internal class LocalReportStore(context: Context) {
             atomic.failWrite(stream)
             throw e
         }
+        // AtomicFile may log a failed rename rather than throwing on some Android
+        // versions; confirm the committed bytes match before claiming success.
+        check(atomic.openRead().use { hashLimited(it, MAX_STATE_BYTES.toLong()) } == sha256(data)) {
+            "Could not commit report locally"
+        }
     }
 
     fun load(): Report? = synchronized(reportLock) {
@@ -94,6 +99,10 @@ internal class LocalReportExport(context: Context) {
         report: Report, level: ReportLevel = ReportLevel.DEVELOPER, session: String? = null
     ): PreparedReport = synchronized(exportLock) {
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create export directory" }
+        // There is exactly one writer in this app process; an incomplete temp from
+        // a previously terminated process must not consume storage indefinitely.
+        directory.listFiles()?.filter { it.name.startsWith("prepare-") && it.name.endsWith(".tmp") }
+            ?.forEach { it.delete() }
         val filename = "WutInspector-${System.currentTimeMillis()}-${UUID.randomUUID().toString().replace("-", "")}.zip"
         val target = File(directory, filename)
         val temp = File.createTempFile("prepare-", ".tmp", directory)
@@ -263,4 +272,3 @@ class ReportExportProvider : ContentProvider() {
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = throw UnsupportedOperationException()
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = throw UnsupportedOperationException()
 }
-
