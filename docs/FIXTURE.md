@@ -1,0 +1,2 @@
+# Owned test fixture
+`com.wutinspector.fixture` is a separate, test-only Android app built from this repository. One exported launcher Activity, one non-exported Service, VIBRATE permission, no Internet permission, simple on-screen counter. No private data or authentication. It is never bundled into the signed WutInspector release. Android smoke tests compare PackageManager declarations to these known values, and use imported copies of APKs without executing them. Fixture APK built and installed only by device QA.

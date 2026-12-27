@@ -5,3 +5,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "WutInspector"
 include(":app")
+
+include(":fixture")
