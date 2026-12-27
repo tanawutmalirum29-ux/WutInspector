@@ -35,6 +35,10 @@ class ReportExportDeviceTest {
                 assertEquals(report.timestamp, loaded.timestamp)
             }
 
+            ActivityScenario.launch(ScreenshotReviewActivity::class.java).use {
+                val device=androidx.test.uiautomator.UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+                assertTrue("Manual UI evidence screen launches",device.wait(androidx.test.uiautomator.Until.hasObject(androidx.test.uiautomator.By.text("เลือกภาพก่อน")),8_000))
+            }
             val archive = exporter.prepare(requireNotNull(LocalReportStore(context).load()))
             prepared = archive
             assertTrue(archive.size > 0)
