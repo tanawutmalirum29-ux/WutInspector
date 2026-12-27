@@ -48,7 +48,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        test: ["staticInspectionAndUi","interactiveSessionOnDevice"]
+        test: ["staticInspectionAndUi","interactiveSessionOnDevice","durableExportOnDevice"]
     steps:
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
@@ -111,7 +111,8 @@ jobs:
           adb shell pm grant com.wutinspector.app android.permission.POST_NOTIFICATIONS
 
 
-          timeout 150 adb shell am instrument -w -r -e class "com.wutinspector.app.InspectorDeviceTest#$CASE" com.wutinspector.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/wutinspector-instrumentation.txt"
+          if [ "$CASE" = durableExportOnDevice ]; then test_class="com.wutinspector.app.ReportExportDeviceTest#$CASE"; else test_class="com.wutinspector.app.InspectorDeviceTest#$CASE"; fi
+          timeout 150 adb shell am instrument -w -r -e class "$test_class" com.wutinspector.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/wutinspector-instrumentation.txt"
           grep -Eq 'OK \(1 test\)' "$RUNNER_TEMP/wutinspector-instrumentation.txt"
       - name: Keep on-device evidence and logs
         if: always()
