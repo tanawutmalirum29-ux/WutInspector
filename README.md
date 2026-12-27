@@ -1,1 +1,25 @@
 # WutInspector
+
+Android security inspection, local-first, for owned or explicitly authorized targets.
+
+[Download signed APK](https://github.com/tanawutmalirum29-ux/WutInspector/releases)
+
+## 0.1.0 — first prototype
+- Dashboard and Android package-visibility-aware picker for installed launchable apps.
+- Select an APK through Android's Storage Access Framework; no installation or execution.
+- Read package/SDK/version/UID (installed only), declared/granted permissions, activities/services/receivers/providers with exported/enabled flags, current signing certificate SHA-256, APK SHA-256, split APKs, DEX/ABI/native filename inventory.
+- No private data, root access, network payload, tokens, raw logs or broad storage permission. No Internet permission.
+- Preview sanitized static findings and save a ZIP with manifest, metadata, capabilities, findings, summary and per-entry SHA-256; share only after saving.
+- Thai/English navigation. Bounded APK import (512 MiB), ZIP entry count, safe names, cancellation and private temporary files.
+
+## Install and build
+Android 8.0 (API 26) or later. Test on your authorized device. Enable installation from the source as Android requires. The release signature is unique to WutInspector, compatible with subsequent builds using its pinned key.
+
+```sh
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
+
+Main builds automatically sign and publish a versioned APK through GitHub Actions if tests, lint, APK signature, alignment and metadata verification pass. Signing key material is held in Actions Secrets, never committed. Only the public certificate digest is stored in `signing/sha256.txt`. Increase versionName and versionCode for app changes.
+
+## Scope and limitations
+This release implements foundation and static analyzer, plus static report export. Package visibility limits installed picker to launchable apps and WutInspector; APK import is the alternative. Certificate digest is not an authenticity or malware verdict. Android PackageManager may reject malformed or incompatible APKs. Current UI uses native Android views (lightweight prototype); Compose, Room, foreground sessions, root capabilities, VPN metadata, runtime/file collectors, comparison and device benchmarks remain roadmap work, not simulated results. No root, device-wide logging, network intercept or private file access. See [development plan](DEVELOPMENT_PLAN.md).

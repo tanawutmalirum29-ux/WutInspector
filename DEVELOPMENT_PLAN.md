@@ -38,3 +38,12 @@ Redact ก่อนจัดเก็บและ export; ไม่เก็บ 
 CI lint/unit tests/assembleDebug; fixture events ตรวจ ordering/attribution/gaps; root denied ไม่ค้าง; แอปอื่นไม่ปรากฏในรายงาน; shared UID ที่แยกไม่ได้ระบุ unknown; secret canaries ไม่ปรากฏใน DB/ZIP; ZIP schema/checksum ถูกต้อง; ทดสอบ 30 นาทีและล็อกจอ รายงาน gap หาก OS หยุด service; เป้าหมาย CPU เฉลี่ย idle capture 5% และ RAM 150 MB ต้องวัดจริงและระบุเครื่อง; UI จอเล็ก/font scaling/dark mode; release keystore ผ่าน CI secrets ไม่ commit รหัส
 แต่ละ milestone ต้องมีโค้ดจริง tests คู่มือ build/run ข้อจำกัดและหลักฐานทดสอบ ห้ามใช้ mock เป็นผลจริง
 สถานะ: แผนงานเท่านั้น ยังไม่มีการ build หรือทดสอบเครื่องจริง
+
+## Release 0.1.0 — Foundation + Static Analyzer
+- [x] Kotlin/Gradle, Android UI, GitHub signed release pipeline with pinned certificate, local-first threat boundary.
+- [x] Visible installed app picker, SAF APK import, static metadata, signer/file digests, split/DEX/ABI/native inventory, permission grant status.
+- [x] Static ZIP report preview/save/share, checksums, bounds and structural identifier sanitization.
+- [x] JVM tests and API 35 fixture/device smoke test configured; actual outcomes in Actions.
+- [ ] Compose/Room module migration; foreground session lifecycle/markers/recovery.
+- [ ] Runtime/root/VPN/authorized file metadata collectors, comparison and event ZIP.
+- [ ] Physical Android 12–16 root/non-root test matrix and CPU/RAM/30-minute benchmarks.

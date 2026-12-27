@@ -1,0 +1,221 @@
+package com.wutinspector.app
+
+import android.app.Activity
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+
+class MainActivity:Activity() {
+    private val executor=Executors.newSingleThreadExecutor()
+    private var work:Future<*>?=null
+    private var generation=0
+    private var activeReport:Report?=null
+    private var savedUri:android.net.Uri?=null
+    private var english=false
+    private lateinit var root:LinearLayout
+    private lateinit var content:LinearLayout
+    private lateinit var status:TextView
+    private lateinit var scroll:ScrollView
+    private val surface=Color.rgb(28,40,52)
+    private val mint=Color.rgb(99,226,213)
+    private val white=Color.rgb(234,241,246)
+    private val muted=Color.rgb(166,187,199)
+    private val analyzer by lazy { AndroidAnalyzer(applicationContext) }
+    private fun tr(th:String,en:String)=if(english)en else th
+    private fun dp(value:Int)=(value*resources.displayMetrics.density+.5f).toInt()
+    override fun onCreate(state:Bundle?) {
+        super.onCreate(state)
+        english=getPreferences(MODE_PRIVATE).getBoolean("english",false)
+        // An interrupted import is private and never retained.
+        cacheDir.listFiles()?.filter{it.name.startsWith("inspection-") && it.name.endsWith(".apk")}?.forEach{it.delete()}
+        root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(Color.rgb(16,23,32))}
+        root.setOnApplyWindowInsetsListener{v,i ->
+            @Suppress("DEPRECATION")
+            v.setPadding(i.systemWindowInsetLeft,i.systemWindowInsetTop,i.systemWindowInsetRight,i.systemWindowInsetBottom)
+            i
+        }
+        setContentView(root);home()
+    }
+    private fun text(value:String,size:Float=15f,color:Int=white,bold:Boolean=false)=TextView(this).apply {
+        text=value;textSize=size;setTextColor(color);setPadding(0,dp(4),0,dp(4))
+        if(bold)setTypeface(typeface,Typeface.BOLD)
+    }
+    private fun panel()=LinearLayout(this).apply{
+        orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(12),dp(16),dp(12))
+        background=GradientDrawable().apply{setColor(surface);cornerRadius=dp(16).toFloat()}
+    }
+    private fun add(v:View, parent:LinearLayout=content) {
+        parent.addView(v,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(10)})
+    }
+    private fun button(label:String, parent:LinearLayout=content, action:()->Unit) {
+        val v=Button(this).apply {
+            text=label;isAllCaps=false;textSize=15f;minHeight=dp(48);setTextColor(Color.rgb(13,42,42))
+            backgroundTintList=ColorStateList.valueOf(mint);setOnClickListener{action()}
+        }
+        add(v,parent)
+    }
+    private fun page(title:String) {
+        root.removeAllViews()
+        val header=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(12),dp(18),dp(5))}
+        header.addView(text("W  /  INSPECTOR     v"+BuildConfig.VERSION_NAME,13f,mint,true))
+        header.addView(text(title,25f,white,true))
+        root.addView(header)
+        status=text("",13f,muted)
+        status.setPadding(dp(18),0,dp(18),dp(6));root.addView(status)
+        scroll=ScrollView(this).apply{isFillViewport=true;clipToPadding=false}
+        content=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(8),dp(18),dp(22))}
+        scroll.addView(content,ViewGroup.LayoutParams(-1,-2));root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+    }
+    private fun home() {
+        page(tr("วิเคราะห์แอป Android","Android app inspection"))
+        val card=panel()
+        add(text(tr("เครื่องมือตรวจสอบในเครื่อง","Local-first security inspector"),18f,white,true),card)
+        add(text(tr("ตรวจเฉพาะแอปที่คุณเลือก ไม่ติดตั้งหรือแก้ไข APK ไม่ส่งข้อมูลออกจากเครื่อง",
+            "Inspect only apps you select. No APK execution, modification or automatic upload."),14f,muted),card)
+        add(text(tr("Android API "+android.os.Build.VERSION.SDK_INT+" • ไม่ขอ Root • ไม่มีสิทธิ์อินเทอร์เน็ต",
+            "Android API "+android.os.Build.VERSION.SDK_INT+" • No root access • No Internet permission"),14f,mint),card)
+        add(card)
+        button(tr("เลือกแอปในเครื่อง","Choose installed app")){picker()}
+        button(tr("นำเข้าไฟล์ APK","Import APK")){openApk()}
+        if(activeReport!=null)button(tr("เปิดผลตรวจล่าสุด","View last report")){showReport()}
+        button(tr("ความสามารถและข้อจำกัด","Capabilities & limitations")){capabilityPage()}
+        button(if(english)"ภาษาไทย" else "English"){
+            english=!english;getPreferences(MODE_PRIVATE).edit().putBoolean("english",english).apply();home()
+        }
+        add(text(tr("0.1.0 — Static Analyzer รุ่นแรก: Network/Runtime/Root session ยังไม่เปิดใช้งาน",
+            "0.1.0 first Static Analyzer release. Network/Runtime/Root sessions are not available yet."),14f,muted))
+    }
+    private fun capabilityPage(){
+        page(tr("ความสามารถ","Capabilities"))
+        add(text(analyzer.capabilities().toString(2),14f))
+        button(tr("กลับ","Back")){home()}
+    }
+    private fun picker() {
+        page(tr("เลือกแอปเป้าหมาย","Select a target"))
+        add(text(tr("เลือกเฉพาะแอปที่คุณได้รับอนุญาตให้ตรวจสอบ","Select only an app you are authorized to inspect."),14f,muted))
+        val search=EditText(this).apply{hint=tr("ค้นหาชื่อหรือ package","Search name or package");setSingleLine(true);setTextColor(white);setHintTextColor(muted)}
+        add(search)
+        button(tr("กลับ","Back")){home()}
+        val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+        add(list)
+        val targets=analyzer.apps()
+        fun populate(query:String){
+            list.removeAllViews()
+            val matching=targets.filter{it.label.contains(query,true)||it.packageName.contains(query,true)}
+            for (target in matching) {
+                val card=panel()
+                add(text(target.label,16f,white,true),card);add(text(target.packageName,13f,muted),card)
+                button(tr("ตรวจสอบ","Inspect"),card){analyse{analyzer.installed(target.packageName)}}
+                add(card,list)
+            }
+            if(matching.isEmpty())add(text(tr("ไม่พบแอปที่มองเห็น","No visible app matches")),list)
+        }
+        populate("")
+        search.addTextChangedListener(object:android.text.TextWatcher{
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){populate(s?.toString().orEmpty())}
+            override fun afterTextChanged(s:android.text.Editable?){}
+        })
+    }
+    private fun openApk(){
+        val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="application/vnd.android.package-archive"
+            putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("application/vnd.android.package-archive","application/octet-stream","application/zip"))}
+        try{ @Suppress("DEPRECATION") startActivityForResult(i,100) }
+        catch(_:Exception){Toast.makeText(this,tr("ไม่พบตัวเลือกไฟล์","No document picker available"),Toast.LENGTH_LONG).show()}
+    }
+    private fun analyse(block:()->Report){
+        if(work?.isDone==false)return
+        val token=++generation
+        page(tr("กำลังตรวจสอบ","Inspecting"))
+        status.text=tr("กำลังอ่านข้อมูลแบบ read-only • สามารถยกเลิกได้","Reading metadata only • Cancel anytime")
+        button(tr("ยกเลิก","Cancel")){++generation;work?.cancel(true);work=null;home()}
+        work=executor.submit{
+            val result=runCatching(block)
+            runOnUiThread{
+                if(isDestroyed||token!=generation)return@runOnUiThread
+                work=null
+                result.onSuccess{activeReport=it;savedUri=null;showReport()}
+                    .onFailure{page(tr("ตรวจสอบไม่สำเร็จ","Inspection failed"))
+                        add(text(tr("APK ไม่ถูกต้อง ขนาดเกินขีดจำกัด หรือ Android ไม่อนุญาตให้อ่าน โปรดตรวจไฟล์หรือเลือกแอปใหม่",
+                            "APK is invalid, exceeds limits, or Android denied access. Check the file or select another app.")))
+                        button(tr("กลับ","Back")){home()}
+                    }
+            }
+        }
+    }
+    private fun showReport(){
+        val report=activeReport?:run{home();return}
+        page(tr("ผลการตรวจสอบ","Inspection report"))
+        val card=panel()
+        add(text(report.target.optString("package"),20f,white,true),card)
+        add(text(tr("เวอร์ชัน ","Version ")+report.target.optString("versionName")+" • APK "+report.files.length(),15f,mint),card)
+        add(text(tr("ข้อมูลที่สังเกตได้ ไม่ใช่คำตัดสินว่าแอปปลอดภัยหรือเป็นมัลแวร์","Observed metadata, not a malware or safety verdict."),14f,muted),card)
+        add(card)
+        button(tr("บันทึกรายงาน ZIP","Save report ZIP")){saveReport()}
+        savedUri?.let{uri->button(tr("แชร์ ZIP ที่บันทึกแล้ว","Share saved ZIP")){
+            val share=Intent(Intent.ACTION_SEND).apply {type="application/zip";putExtra(Intent.EXTRA_STREAM,uri)
+                clipData=android.content.ClipData.newUri(contentResolver,"WutInspector report",uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}
+            startActivity(Intent.createChooser(share,tr("แชร์รายงาน","Share report")))
+        }}
+        button(tr("กลับหน้าหลัก","Home")){home()}
+        add(text(tr("ตัวอย่างรายงาน • ตรวจข้อมูลก่อนส่ง","Report preview • Review before sharing"),17f,mint,true))
+        // Limit on-screen text, but the full sanitized report is in the ZIP.
+        val preview=report.preview()
+        add(text(preview.take(80000)+if(preview.length>80000) "\n[Preview truncated; ZIP contains full bounded report]" else "",13f))
+    }
+    private fun saveReport(){
+        val report=activeReport?:return
+        val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply{
+            addCategory(Intent.CATEGORY_OPENABLE);type="application/zip"
+            putExtra(Intent.EXTRA_TITLE,"WutInspector-"+report.target.optString("package")+"-report.zip")
+        }
+        try{ @Suppress("DEPRECATION") startActivityForResult(intent,101) }
+        catch(_:Exception){Toast.makeText(this,tr("ไม่พบตัวเลือกไฟล์","No document picker available"),Toast.LENGTH_LONG).show()}
+    }
+    @Deprecated("Activity result supports API 26 without additional dependencies")
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+        super.onActivityResult(requestCode,resultCode,data)
+        if(resultCode!=RESULT_OK)return
+        val uri=data?.data?:return
+        when(requestCode){
+            100->analyse{
+                val file=File.createTempFile("inspection-",".apk",cacheDir)
+                try{
+                    require(cacheDir.usableSpace>32*1024*1024) {"Low storage"}
+                    requireNotNull(contentResolver.openInputStream(uri)).use{input->file.outputStream().use{out->boundedCopy(input,out)}}
+                    analyzer.imported(file)
+                }finally{file.delete()}
+            }
+            101->{
+                val report=activeReport?:return
+                if(work?.isDone==false)return
+                status.text=tr("กำลังบันทึก ZIP","Saving ZIP")
+                work=executor.submit{
+                    val ok=runCatching{requireNotNull(contentResolver.openOutputStream(uri,"wt")).use{report.writeZip(it)}}.isSuccess
+                    runOnUiThread{
+                        if(isDestroyed)return@runOnUiThread
+                        work=null
+                        if(ok){savedUri=uri;showReport();status.text=tr("บันทึก ZIP แล้ว","ZIP saved")}
+                        else status.text=tr("บันทึกไม่สำเร็จ","Could not save report")
+                    }
+                }
+            }
+        }
+    }
+    override fun onDestroy(){generation++;work?.cancel(true);executor.shutdownNow();super.onDestroy()}
+}
