@@ -30,8 +30,8 @@ class SessionRecorderService : Service() {
         internal const val MARKER="marker"
         @Volatile internal var snapshot: SessionSnapshot? = null; private set
         @Volatile internal var lastError: String? = null; private set
-        internal fun command(context:Context, action:String, target:String?=null, marker:SessionMarker?=null, customNumber:Int?=null) {
-            val request=Intent(context,SessionRecorderService::class.java).setAction(action)
+        internal fun command(context:Context, action:String, target:String?=null, marker:SessionMarker?=null, customNumber:Int?=null, simpleFlow:Boolean=false) {
+            val request=Intent(context,SessionRecorderService::class.java).setAction(action).putExtra("simpleFlow",simpleFlow)
             target?.let { request.putExtra(TARGET,it) }
             marker?.let { request.putExtra(MARKER,it.name) }
             customNumber?.let { request.putExtra("markerNumber",it) }
@@ -42,6 +42,7 @@ class SessionRecorderService : Service() {
     }
     private val handler=Handler(Looper.getMainLooper())
     private var engine:SessionEngine?=null
+    private var returnToMain=false
     private val store by lazy { storage(this) }
     private val sample=object:Runnable {
         override fun run() {
@@ -74,7 +75,7 @@ class SessionRecorderService : Service() {
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int {
         try {
             when(intent?.action) {
-                START -> if(engine==null) begin(intent.getStringExtra(TARGET))
+                START -> if(engine==null) {returnToMain=intent.getBooleanExtra("simpleFlow",false);begin(intent.getStringExtra(TARGET))}
                 PAUSE -> engine?.pause()
                 RESUME -> engine?.resume()
                 MARK -> intent.getStringExtra(MARKER)?.let { name ->
@@ -112,7 +113,9 @@ class SessionRecorderService : Service() {
         handler.post(sample)
     }
     private fun notice(text:String):Notification {
-        val open=PendingIntent.getActivity(this,1,SessionActivity.intent(this),
+        val destination=if(returnToMain)Intent(this,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            else SessionActivity.intent(this)
+        val open=PendingIntent.getActivity(this,1,destination,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val stop=PendingIntent.getService(this,2,Intent(this,SessionRecorderService::class.java).setAction(STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

@@ -29,3 +29,12 @@ Architecture map (manifest/package/native observed, possible network capability 
 - Bounded Advanced DEX structure: class and package declarations, method/reference counts, ELF fixed headers; no method bodies, raw strings, inferred source or call graphs. Search the observed class/component inventory.
 - Isolated local project snapshots, comparison of compatible static evidence, ZIP comparison export. Optional fixed Root UID capability probe; never reads target private data.
 - Still pending: full symbols/JNI/call graph, resource/layout indexing, custom screenshot redaction/attachment, per-target runtime and network endpoint collectors, filesystem observations and physical Root/non-root benchmarks. These are not represented as completed or fabricated.
+
+## 0.1.2 — single-flow export fix
+1. Open the app and tap an installed app (or import an APK).
+2. It analyzes the target and saves a private report automatically.
+3. Tap **Export ZIP**. A verified Developer Package is created first, then copied to `Downloads/WutInspector` on Android 10+ and passed to the Android share sheet. No document picker is required. Phone models with Android 8/9 can share the verified private ZIP; public Downloads publication is not available on those APIs without a different storage flow.
+4. Optional **Record a test** opens the selected app and starts a visible foreground session. Use its notification to mark actions and stop. Return to WutInspector and tap **Stop and export ZIP**. Only the session associated with that scan is included; manual markers and device-wide RAM/connectivity are not target-process traces.
+5. More settings, Root, projects, and alternate report modes remain under **More** / **Details & options**.
+
+Reports survive activity recreation; export archives are atomically prepared and checksum-verified before sharing. A failed copy to public Downloads does not discard the already-prepared private ZIP. See the Android CI device checks for actual report recreation, provider, Downloads and foreground-session tests.
