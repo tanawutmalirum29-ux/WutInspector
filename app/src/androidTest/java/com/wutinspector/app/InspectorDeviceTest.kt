@@ -54,6 +54,10 @@ class InspectorDeviceTest {
         val context=inst.targetContext
         val analyzer=AndroidAnalyzer(context)
         assertTrue(analyzer.apps().any{it.packageName==context.packageName})
+        val started=android.os.SystemClock.elapsedRealtime()
+        val root=RootCapability.probe()
+        assertTrue("Fixed root probe returned within its timeout",android.os.SystemClock.elapsedRealtime()-started<20_000)
+        assertNotNull(root)
         val fixture=analyzer.installed("com.wutinspector.fixture")
         assertEquals("com.wutinspector.fixture",fixture.target.getString("package"))
         val fixtureComponents=fixture.target.getJSONArray("components")
@@ -62,6 +66,8 @@ class InspectorDeviceTest {
         val installed=analyzer.installed(context.packageName)
         assertEquals(context.packageName,installed.target.getString("package"))
         assertTrue(installed.files.getJSONObject(0).getJSONArray("dex").length()>0)
+        val dex=fixture.files.getJSONObject(0).getJSONObject("advancedStructure").getJSONArray("dex")
+        assertTrue("Real fixture DEX structural declarations", (0 until dex.length()).any{dex.getJSONObject(it).optString("status")=="observed" && dex.getJSONObject(it).optInt("declaredClasses")>0})
         assertTrue(installed.target.getJSONArray("signerSha256").length()>0)
         val f=File.createTempFile("fixture-",".apk",context.cacheDir)
         try {

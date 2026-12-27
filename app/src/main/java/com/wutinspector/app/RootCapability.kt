@@ -34,7 +34,7 @@ internal object RootCapability {
             else{
                 val bytes=ByteArray(128)
                 var used=0
-                p.inputStream.use{input->while(used<bytes.size){val n=input.read(bytes,used,bytes.size-used);if(n<0)break;used+=n}}
+                p.inputStream.use{input->while(used<bytes.size&&input.available()>0){val n=input.read(bytes,used,minOf(bytes.size-used,input.available()));if(n<=0)break;used+=n}}
                 val output=String(bytes,0,used,Charsets.UTF_8)
                 // A response longer than our bounded buffer cannot be trusted.
                 if(used==bytes.size||p.exitValue()!=0)Execution(Result.DENIED_OR_UNAVAILABLE)
