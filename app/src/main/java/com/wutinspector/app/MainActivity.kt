@@ -27,6 +27,7 @@ class MainActivity:Activity() {
     private var activeReport:Report?=null
     private var savedUri:android.net.Uri?=null
     private var selectedLevel=ReportLevel.FULL
+    private var selectedSession:File?=null
     private var english=false
     private lateinit var root:LinearLayout
     private lateinit var content:LinearLayout
@@ -193,6 +194,27 @@ class MainActivity:Activity() {
     private fun exportOptions(){
         val report=activeReport?:return
         page(tr("เลือกระดับรายงาน ZIP","Choose ZIP report level"))
+        selectedSession=null
+        val sessions=SessionRecorderService.storage(this)
+        val available=sessions.files().filter { file->
+            runCatching {
+                val rows=sessions.recent(file,1)
+                rows.lastOrNull()?.let{it.optString("targetPackage")==report.target.optString("package") &&
+                    it.optString("category") in setOf("session_end","recording_gap")} ?: false
+            }.getOrDefault(false)
+        }
+        if(available.isNotEmpty()){
+            add(text(tr("แนบเซสชันสำหรับ Developer Package (ไม่แนบโดยอัตโนมัติ)","Optional completed session for Developer Package"),14f,muted))
+            val options=android.widget.Spinner(this).apply {
+                adapter=android.widget.ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,
+                    listOf(tr("ไม่แนบเซสชัน","No session"))+available.map{it.name.removeSuffix(".jsonl")})
+                onItemSelectedListener=object:android.widget.AdapterView.OnItemSelectedListener{
+                    override fun onNothingSelected(parent:android.widget.AdapterView<*>?){selectedSession=null}
+                    override fun onItemSelected(parent:android.widget.AdapterView<*>?,view:View?,position:Int,id:Long){selectedSession=available.getOrNull(position-1)}
+                }
+            }
+            add(options)
+        }
         for(level in ReportLevel.entries){
             val card=panel()
             add(text(level.label,18f,white,true),card)
@@ -237,7 +259,15 @@ class MainActivity:Activity() {
                 status.text=tr("กำลังบันทึก ZIP","Saving ZIP")
                 work=executor.submit{
                     val level=selectedLevel
-                    val ok=runCatching{requireNotNull(contentResolver.openOutputStream(uri,"wt")).use{StudioExport.write(report,level,it)}}.isSuccess
+                    val picked=selectedSession
+                    val ok=runCatching{
+                        val timeline=if(level==ReportLevel.DEVELOPER&&picked!=null){
+                            val buffer=java.io.ByteArrayOutputStream()
+                            SessionRecorderService.storage(this).export(picked,buffer)
+                            buffer.toString("UTF-8")
+                        }else null
+                        requireNotNull(contentResolver.openOutputStream(uri,"wt")).use{StudioExport.write(report,level,it,timeline)}
+                    }.isSuccess
                     runOnUiThread{
                         if(isDestroyed)return@runOnUiThread
                         work=null

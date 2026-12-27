@@ -85,7 +85,7 @@ internal object ArchitectureMapper {
 /** No raw APK bytes, strings, credentials or guessed function behavior. */
 internal object StudioExport {
     private fun unavailable(reason:String)=JSONObject().put("status","unknown").put("reason",reason)
-    fun documents(report:Report,level:ReportLevel):LinkedHashMap<String,String>{
+    fun documents(report:Report,level:ReportLevel,session:String?=null):LinkedHashMap<String,String>{
         val map=ArchitectureMapper.build(report)
         val manifest=report.manifest().put("reportLevel",level.name.lowercase()).put("evidenceSchema",1)
         val result=linkedMapOf("manifest.json" to manifest.toString(2),"summary.md" to report.summary())
@@ -108,21 +108,47 @@ internal object StudioExport {
         result["method_inventory.json"]=unavailable("DEX method parser not available in this report.").toString(2)
         result["native_inventory.json"]=report.files.toString(2)
         result["call_graph.json"]=unavailable("Function bodies and call edges not observed.").toString(2)
-        result["feature_catalog.json"]=JSONObject().put("status","unknown").put("features",JSONArray())
-            .put("reason","No validated user-observed feature steps are attached.").toString(2)
-        result["runtime_timeline.jsonl"]=""
+        val markers=JSONArray()
+        val connection=JSONArray()
+        val evidence=map.getJSONArray("evidence")
+        val sessionText=session?.takeIf{it.toByteArray(Charsets.UTF_8).size<=4*1024*1024}
+        val rows=sessionText?.lineSequence()?.filter{it.isNotBlank()}?.map{JSONObject(it)}?.toList().orEmpty()
+        require(rows.size<=2049)
+        for((index,row) in rows.withIndex()){
+            require(row.optString("targetPackage")==report.target.optString("package"))
+            val id="session-"+row.optString("sessionId")+"-"+row.optInt("sequence")
+            if(row.optString("category")=="marker"){
+                markers.put(JSONObject().put("name",row.optJSONObject("details")?.optString("label")?:"unknown")
+                    .put("status","user-reported").put("purpose","unknown; user observation required")
+                    .put("input","unknown").put("output","unknown").put("time",row.optString("utc"))
+                    .put("networkDependency","unknown").put("rootDependency","unknown").put("evidenceId",id))
+                evidence.put(JSONObject().put("id",id).put("source","runtime_timeline.jsonl#row="+(index+1)).put("status","user-reported"))
+            }
+            if(row.optString("category")=="device_connectivity"){
+                connection.put(JSONObject().put("time",row.optString("utc")).put("details",row.optJSONObject("details"))
+                    .put("evidenceId",id))
+                evidence.put(JSONObject().put("id",id).put("source","runtime_timeline.jsonl#row="+(index+1)).put("status","observed"))
+            }
+        }
+        result["feature_catalog.json"]=JSONObject().put("status",if(markers.length()>0)"user-reported markers; actual feature behavior unknown" else "unknown")
+            .put("features",markers).put("reason","Markers are user observations, not automated target traces.").toString(2)
+        result["runtime_timeline.jsonl"]=if(rows.isEmpty())"" else rows.joinToString("\n",postfix="\n"){it.toString()}
+        result["evidence_index.json"]=evidence.toString(2)
         result["filesystem_changes.jsonl"]=""
-        result["network_summary.json"]=unavailable("No network observations attached.").toString(2)
+        result["network_summary.json"]=JSONObject().put("targetTraffic","unknown")
+            .put("scope","device connectivity only; no IP/domain/port/payload collected")
+            .put("deviceTransitions",connection).toString(2)
         result["session_comparison.json"]=unavailable("No second comparable session attached.").toString(2)
         result["feature_specifications.md"]="# Clean-room feature specifications\nNo feature behavior established by this static report.\nFor each authorized observed feature document purpose, inputs, outputs, steps, evidence IDs, dependency on network/root (unknown until measured), public Android APIs, constraints and confidence. Do not copy implementation or access-control logic.\n"
         result["implementation_plan.md"]="# Independent implementation plan\n1. Define desired user-facing behavior from authorized observations.\n2. Design original UI and interfaces using public Android APIs.\n3. Implement and verify using owned fixtures; preserve authorization boundaries.\n4. Record tests and unknowns.\nNo generated source or presumed original code.\n"
-        manifest.put("uncollectedStreams",JSONArray(listOf("runtime_timeline.jsonl","filesystem_changes.jsonl")))
+        manifest.put("uncollectedStreams",JSONArray(if(rows.isEmpty())listOf("runtime_timeline.jsonl","filesystem_changes.jsonl") else listOf("filesystem_changes.jsonl")))
+        manifest.put("sessionAttached",rows.isNotEmpty())
         result["manifest.json"]=manifest.toString(2)
         return result
     }
 
-    fun write(report:Report,level:ReportLevel,out:OutputStream){
-        val docs=documents(report,level)
+    fun write(report:Report,level:ReportLevel,out:OutputStream,session:String?=null){
+        val docs=documents(report,level,session)
         val total=docs.values.sumOf{it.toByteArray(Charsets.UTF_8).size.toLong()}
         require(total<=50L*1024*1024){"Report exceeds 50 MiB limit; use Quick Report"}
         val checks=docs.entries.joinToString("\n",postfix="\n"){(name,content)->sha256(content.toByteArray(Charsets.UTF_8))+"  "+name}

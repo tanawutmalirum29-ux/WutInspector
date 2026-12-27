@@ -54,7 +54,7 @@ class SessionRecorderService : Service() {
                     getSystemService(ActivityManager::class.java)?.getMemoryInfo(mem)
                     s.memory(mem.totalMem,mem.availMem,mem.lowMemory)
                     val cm=getSystemService(android.net.ConnectivityManager::class.java)
-                    val caps=cm?.getNetworkCapabilities(cm.activeNetwork)
+                    val caps=cm?.let{it.getNetworkCapabilities(it.activeNetwork)}
                     val transport=when{
                         caps==null->"none"
                         caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)->"vpn"
