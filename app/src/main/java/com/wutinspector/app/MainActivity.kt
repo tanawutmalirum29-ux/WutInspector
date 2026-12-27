@@ -92,7 +92,7 @@ class MainActivity:Activity() {
             "Android API "+android.os.Build.VERSION.SDK_INT+" • No root access • No Internet permission"),14f,mint),card)
         add(card)
         button(tr("เลือกแอปในเครื่อง","Choose installed app")){picker()}
-        button(tr("นำเข้าไฟล์ APK","Import APK")){openApk()}
+        button(tr("นำเข้า APK / XAPK / APKS","Import APK / XAPK / APKS")){openApk()}
         if(activeReport!=null)button(tr("เปิดผลตรวจล่าสุด","View last report")){showReport()}
         button(tr("ความสามารถและข้อจำกัด","Capabilities & limitations")){capabilityPage()}
         button(if(english)"ภาษาไทย" else "English"){
@@ -134,8 +134,8 @@ class MainActivity:Activity() {
         })
     }
     private fun openApk(){
-        val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="application/vnd.android.package-archive"
-            putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("application/vnd.android.package-archive","application/octet-stream","application/zip"))}
+        val i=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("application/vnd.android.package-archive","application/octet-stream","application/zip","application/x-zip-compressed","application/xapk"))}
         try{ @Suppress("DEPRECATION") startActivityForResult(i,100) }
         catch(_:Exception){Toast.makeText(this,tr("ไม่พบตัวเลือกไฟล์","No document picker available"),Toast.LENGTH_LONG).show()}
     }

@@ -29,7 +29,7 @@ internal class AndroidAnalyzer(private val context:Context) {
     fun capabilities() = JSONObject().put("androidApi",Build.VERSION.SDK_INT)
         .put("staticAnalyzer","available")
         .put("installedPicker","visible launcher apps plus WutInspector; Android package visibility applies")
-        .put("apkImport","available through SAF")
+        .put("apkImport","APK and unambiguous XAPK/APKS sets through SAF; split manifest/signature limitations apply")
         .put("root","not requested; root privileges not used or assumed")
         .put("network","not collected").put("runtime","not collected").put("privateFiles","not collected")
         .put("internetPermission",false)
@@ -52,11 +52,30 @@ internal class AndroidAnalyzer(private val context:Context) {
         return report(info,files,true)
     }
 
-    fun imported(file:File):Report {
-        val inventory=ApkInventory.read(file)
-        @Suppress("DEPRECATION")
-        val info=pm.getPackageArchiveInfo(file.absolutePath,flags) ?: error("Android could not parse this APK")
-        return report(info,JSONArray().put(inventory.json().put("part","imported")),false)
+    fun imported(file:File):Report = BundleImport.withApks(file,context.cacheDir){parts ->
+        if(parts.size==1){
+            val source=parts.single().file
+            val inventory=ApkInventory.read(source)
+            @Suppress("DEPRECATION")
+            val info=pm.getPackageArchiveInfo(source.absolutePath,flags) ?: error("Android could not parse this APK")
+            report(info,JSONArray().put(inventory.json().put("part","imported")),false)
+        }else{
+            val base=parts.singleOrNull{it.baseCandidate} ?: error("Bundle base.apk/base-master.apk not uniquely identified")
+            @Suppress("DEPRECATION")
+            val info=pm.getPackageArchiveInfo(base.file.absolutePath,flags) ?: error("Android could not parse bundle base")
+            val files=JSONArray()
+            parts.forEachIndexed{index,part->
+                val inventory=ApkInventory.read(part.file)
+                @Suppress("DEPRECATION")
+                val partInfo=if(part==base) info else pm.getPackageArchiveInfo(part.file.absolutePath,flags)
+                require(partInfo==null||partInfo.packageName==info.packageName){"Bundle contains a different package"}
+                files.put(inventory.json().put("part",if(part==base)"base" else "split-"+index)
+                    .put("packageValidation",if(partInfo!=null)"package matched base" else "unavailable; Android could not parse split independently"))
+            }
+            val output=report(info,files,false)
+            output.target.put("source","imported-apk-set").put("manifestScope","base only; split declarations and signatures not independently verified")
+            output.copy(limitations=output.limitations+listOf("APK set is not installed or merged; split manifest/signature compatibility is unverified. Multiple variant bundles must be separated before inspection."))
+        }
     }
 
     private fun report(info:PackageInfo,files:JSONArray,installed:Boolean):Report {
