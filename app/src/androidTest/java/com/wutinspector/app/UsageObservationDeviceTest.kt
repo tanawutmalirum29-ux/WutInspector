@@ -30,6 +30,16 @@ class UsageObservationDeviceTest {
         val start=System.currentTimeMillis()
         context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         assertTrue("Fixture actually opened",device.wait(Until.hasObject(By.text("Inspector test fixture")),12_000))
+        // Source-level diagnostic evidence from our owned fixture itself.
+        fun button(label:String)=By.text(java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(label),java.util.regex.Pattern.CASE_INSENSITIVE))
+        for(label in listOf("Start diagnostics","Increment","Write fixture sample")){
+            assertTrue("Owned fixture control "+label,device.wait(Until.hasObject(button(label)),8_000))
+            device.findObject(button(label)).click()
+        }
+        Thread.sleep(1400)
+        assertTrue(device.wait(Until.hasObject(button("Stop diagnostics")),8_000))
+        device.findObject(button("Stop diagnostics")).click()
+        assertTrue("Fixture independently saved diagnostics",device.wait(Until.hasObject(By.text("Diagnostics stopped: report ready")),8_000))
         device.pressBack()
         context.startActivity(Intent(context,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         val deadline=System.currentTimeMillis()+20_000
