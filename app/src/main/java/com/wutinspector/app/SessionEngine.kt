@@ -76,6 +76,11 @@ internal class SessionEngine(
         if(phase == SessionPhase.RECORDING && allow())
             emit("marker","user",JSONObject().put("label",marker.name))
     }
+    /** User-defined correlation label without recording free text or secrets. */
+    fun customMarker(number:Int) {
+        if(number !in 1..99 || phase != SessionPhase.RECORDING || !allow()) return
+        emit("marker","user",JSONObject().put("label","CUSTOM").put("markerNumber",number))
+    }
     fun memory(totalBytes:Long, availableBytes:Long, lowMemory:Boolean) {
         if(phase != SessionPhase.RECORDING || !allow()) return
         if(totalBytes <= 0L || availableBytes !in 0..totalBytes) return

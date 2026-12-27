@@ -38,6 +38,8 @@ class SessionActivity:Activity() {
     private lateinit var stop:Button
     private lateinit var launch:Button
     private lateinit var mark:Button
+    private lateinit var customMark:Button
+    private lateinit var customNumber:Spinner
     private lateinit var export:Button
     private lateinit var marker:Spinner
     private var exportId:String?=null
@@ -98,6 +100,15 @@ class SessionActivity:Activity() {
                 SessionMarker.entries.map { it.name })
         };body.addView(marker)
         mark=button("บันทึกเหตุการณ์ / Mark"){send(SessionRecorderService.MARK,SessionMarker.entries[marker.selectedItemPosition.coerceAtLeast(0)])}
+        body.addView(text("กำหนดหมายเลข Marker เอง (1–99) / Custom marker ID; ไม่เก็บข้อความอิสระ"))
+        customNumber=Spinner(this).apply {
+            adapter=ArrayAdapter(this@SessionActivity,android.R.layout.simple_spinner_dropdown_item,(1..99).map{it.toString()})
+        };body.addView(customNumber)
+        customMark=button("บันทึก Marker หมายเลข / Mark ID") {
+            runCatching { SessionRecorderService.command(this,SessionRecorderService.CUSTOM_MARK,
+                customNumber=customNumber.selectedItemPosition+1) }.onFailure { toast("ส่งคำสั่งไม่ได้") }
+        }
+        body.addView(text("ภาพหน้าจอ: ยังไม่รองรับในรุ่นนี้ • ต้องมีหน้าตรวจสอบและลบข้อมูลสำคัญก่อนบันทึก"))
         status=text("",16f);body.addView(status)
         export=button("ส่งออก JSONL ล่าสุด / Export latest"){
             val f=store.files().firstOrNull() ?: return@button
@@ -133,6 +144,7 @@ class SessionActivity:Activity() {
         pause.isEnabled=s?.phase==SessionPhase.RECORDING
         resume.isEnabled=s?.phase==SessionPhase.PAUSED;stop.isEnabled=s!=null
         mark.isEnabled=s?.phase==SessionPhase.RECORDING;launch.isEnabled=s!=null
+        customMark.isEnabled=mark.isEnabled;customNumber.isEnabled=mark.isEnabled
         val latest=store.files().let { files -> if(s!=null) files.firstOrNull { it.name==s.id+".jsonl" } else files.firstOrNull() }
         export.isEnabled=s==null && latest!=null
         status.text=if(s!=null) "${s.phase} · ${s.target}\n${s.events} events · ${s.dropped} dropped"

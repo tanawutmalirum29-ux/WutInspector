@@ -25,14 +25,16 @@ class SessionRecorderService : Service() {
         internal const val RESUME="com.wutinspector.session.RESUME"
         internal const val STOP="com.wutinspector.session.STOP"
         internal const val MARK="com.wutinspector.session.MARK"
+        internal const val CUSTOM_MARK="com.wutinspector.session.CUSTOM_MARK"
         internal const val TARGET="target"
         internal const val MARKER="marker"
         @Volatile internal var snapshot: SessionSnapshot? = null; private set
         @Volatile internal var lastError: String? = null; private set
-        internal fun command(context:Context, action:String, target:String?=null, marker:SessionMarker?=null) {
+        internal fun command(context:Context, action:String, target:String?=null, marker:SessionMarker?=null, customNumber:Int?=null) {
             val request=Intent(context,SessionRecorderService::class.java).setAction(action)
             target?.let { request.putExtra(TARGET,it) }
             marker?.let { request.putExtra(MARKER,it.name) }
+            customNumber?.let { request.putExtra("markerNumber",it) }
             if(action == START) context.startForegroundService(request)
             else if(snapshot!=null) context.startService(request)
         }
@@ -67,6 +69,7 @@ class SessionRecorderService : Service() {
                 MARK -> intent.getStringExtra(MARKER)?.let { name ->
                     SessionMarker.entries.firstOrNull { it.name==name }?.let { engine?.mark(it) }
                 }
+                CUSTOM_MARK -> engine?.customMarker(intent.getIntExtra("markerNumber",0))
                 STOP -> { end(); return START_NOT_STICKY }
                 else -> if(engine==null) stopSelf()
             }

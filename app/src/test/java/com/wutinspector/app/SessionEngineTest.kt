@@ -20,6 +20,15 @@ class SessionEngineTest {
         assertEquals("device_aggregate",rows[4].details.getString("scope"))
         assertEquals(SessionPhase.COMPLETED,e.phase)
     }
+    @Test fun customMarkerStoresOnlyBoundedNumber() {
+        val rows=mutableListOf<SessionEvent>()
+        val e=SessionEngine("com.example.fixture",{0L},{0L},rows::add)
+        e.customMarker(-1);e.customMarker(100);e.customMarker(37)
+        assertEquals(2,rows.size)
+        assertEquals("CUSTOM",rows.last().details.getString("label"))
+        assertEquals(37,rows.last().details.getInt("markerNumber"))
+        assertEquals(2,rows.last().details.length())
+    }
     @Test fun durationEventLimitsReserveTerminalRecord() {
         var t=0L
         val rows=mutableListOf<SessionEvent>()
