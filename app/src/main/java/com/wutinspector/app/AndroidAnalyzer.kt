@@ -60,7 +60,7 @@ internal class AndroidAnalyzer(private val context:Context) {
             val info=pm.getPackageArchiveInfo(source.absolutePath,flags) ?: error("Android could not parse this APK")
             report(info,JSONArray().put(inventory.json().put("part","imported")),false)
         }else{
-            val base=parts.singleOrNull{it.baseCandidate} ?: error("Bundle base.apk/base-master.apk not uniquely identified")
+            val base=parts.singleOrNull{it.baseCandidate} ?: error("Bundle base APK not uniquely identified")
             @Suppress("DEPRECATION")
             val info=pm.getPackageArchiveInfo(base.file.absolutePath,flags) ?: error("Android could not parse bundle base")
             val files=JSONArray()

@@ -7,6 +7,12 @@ import java.util.zip.ZipFile
 internal object BundleImport {
     private const val MAX_PARTS=32
     data class Part(val file:File,val baseCandidate:Boolean)
+    private fun looksLikeBase(name:String):Boolean{
+        val simple=name.substringAfterLast('/').lowercase()
+        val stem=simple.removeSuffix(".apk")
+        return simple in setOf("base.apk","base-master.apk") ||
+            (!stem.startsWith("config.")&&stem.matches(Regex("[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){1,8}")))
+    }
     fun <T> withApks(archive:File,cache:File,block:(List<Part>)->T):T {
         require(archive.isFile&&archive.length() in 1..MAX_APK_BYTES) { "Invalid archive size" }
         val temporary=java.nio.file.Files.createTempDirectory(cache.toPath(),"inspection-bundle-").toFile()
@@ -33,7 +39,7 @@ internal object BundleImport {
                 if(apks.size>1){
                     // Only one unambiguous APK set. APKS files containing
                     // alternative standalone/device configurations are not mixed.
-                    val named=apks.filter{it.name.substringAfterLast('/').lowercase() in setOf("base.apk","base-master.apk")}
+                    val named=apks.filter{looksLikeBase(it.name)}
                     require(named.size<=1){"Multiple base variants; select one APK set"}
                     val parent=named.singleOrNull()?.name?.substringBeforeLast('/',"")
                     if(parent!=null)require(apks.all{it.name.substringBeforeLast('/',"")==parent}){"Multiple APK set variants; inspect one set only"}
@@ -43,8 +49,7 @@ internal object BundleImport {
                     val f=File(temporary,"part-$index.apk")
                     val copied=zip.getInputStream(e).use{input->f.outputStream().use{out->boundedCopy(input,out,e.size)}}
                     require(copied==e.size){"Nested APK length mismatch"}
-                    val simple=e.name.substringAfterLast('/').lowercase()
-                    Part(f,apks.size==1||simple=="base.apk"||simple=="base-master.apk")
+                    Part(f,apks.size==1||looksLikeBase(e.name))
                 }
                 return block(result)
             }
