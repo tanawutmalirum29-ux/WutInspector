@@ -135,6 +135,9 @@ class MainActivity:Activity() {
         button(tr("ความสามารถและ Root","Capabilities & Root"),primary=false){capabilityPage()}
         button(tr("อนุญาตข้อมูลการใช้งาน Android","Android usage observation"),primary=false){usageSettings()}
         button(tr("เซสชันและ Marker ขั้นสูง","Advanced session"),primary=false){startActivity(SessionActivity.intent(this))}
+        button(tr("เปรียบเทียบภาพหน้าจอ","Compare screenshots"),primary=false){
+            startActivity(Intent(this,ScreenshotReviewActivity::class.java).putExtra(ScreenshotReviewActivity.EXTRA_ENGLISH,english))
+        }
         button(if(english)"ภาษาไทย" else "English",primary=false){english=!english;getPreferences(MODE_PRIVATE).edit().putBoolean("english",english).apply();home()}
         button(tr("กลับ","Back"),primary=false){home()}
     }
@@ -349,14 +352,14 @@ class MainActivity:Activity() {
         val data=SessionEvidence.parse(timeline,report.target.optString("package"))
         if(data.rows.isNotEmpty()){
             val reason=when{
-                !optedIn->"User did not opt in for this session"
-                data.rows.any{it.optString("category") in setOf("pause","resume","recording_gap")}->"Paused/interrupted session; collection excludes unrecorded intervals"
-                data.start==null||data.end==null||data.end<data.start->"Wall clock window invalid"
+                !optedIn->"session_opt_in_required"
+                data.rows.any{it.optString("category") in setOf("pause","resume","recording_gap")}->"paused_or_interrupted_session"
+                data.start==null||data.end==null||data.end<data.start->"invalid_or_unbounded_session_window"
                 else->null
             }
             val obs=JSONObject().put("sessionId",data.sessionId).put("target",data.target)
             if(reason!=null){
-                val uncollected=JSONObject().put("status","unavailable").put("reason",reason)
+                val uncollected=JSONObject().put("status","unavailable").put("reason",reason).put("targetPackage",data.target).put("requestedStartWallMs",data.start).put("requestedEndWallMs",data.end)
                 obs.put("lifecycle",uncollected).put("uidNetwork",JSONObject(uncollected.toString()))
             }else{
                 val observer=AuthorizedUsageObservation(applicationContext)
@@ -411,6 +414,12 @@ class MainActivity:Activity() {
         button(tr("แผนผังสถาปัตยกรรม","Architecture"),primary=false){architecturePage()}
         button(tr("ค้นหา Class / Component","Search classes / components"),primary=false){searchInventory()}
         button(tr("เปรียบเทียบ 2 เซสชันล่าสุด","Compare 2 latest sessions"),primary=false){compareSessions()}
+        button(tr("เปรียบเทียบภาพก่อน/หลังและแนบผล","Compare before/after screenshots"),primary=false){
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent(this,ScreenshotReviewActivity::class.java)
+                .putExtra(ScreenshotReviewActivity.EXTRA_ENGLISH,english)
+                .putExtra(ScreenshotReviewActivity.EXTRA_RETURN_SUMMARY,true),301)
+        }
         button(tr("ส่งออก Quick Report","Export Quick Report"),primary=false){exportReport(ReportLevel.QUICK)}
         button(tr("ส่งออก Full Analysis","Export Full Analysis"),primary=false){exportReport(ReportLevel.FULL)}
         add(text(tr("ตัวอย่างข้อมูลที่ตรวจพบ","Observed report preview"),16f,mint,true))
@@ -475,6 +484,17 @@ class MainActivity:Activity() {
     @Deprecated("Activity result supports API 26")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==301&&resultCode==RESULT_OK){
+            val summary=data?.getStringExtra(ScreenshotReviewActivity.RESULT_SUMMARY)
+                ?.takeIf{it.length in 1..4096&&it.startsWith("WutInspector — manual reviewed screenshot comparison")}?:return
+            val report=activeReport?:return
+            val revised=report.copy(capabilities=JSONObject(report.capabilities.toString()).put("reviewedVisualEvidence",summary))
+            if(work?.isDone==false)return
+            work=executor.submit{
+                val ok=runCatching{reportStore.save(revised)}.isSuccess
+                runOnUiThread{if(!isDestroyed){work=null;if(ok){activeReport=revised;showReport();message(tr("แนบสรุปภาพที่ตรวจแล้ว","Reviewed visual summary attached"))}else toast(tr("บันทึกสรุปภาพไม่ได้","Could not save visual summary"))}}
+            }
+        }
         if(requestCode==100&&resultCode==RESULT_OK){
             val uri=data?.data?:return
             if(screen=="loading")pendingImport=uri else importApk(uri)

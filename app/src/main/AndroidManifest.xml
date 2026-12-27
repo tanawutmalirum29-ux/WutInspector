@@ -9,6 +9,7 @@
     </queries>
     <application android:theme="@style/AppTheme" android:label="WutInspector" android:icon="@drawable/ic_app" android:allowBackup="false" android:supportsRtl="true">
         <provider android:name=".ReportExportProvider" android:authorities="${applicationId}.reports" android:exported="false" android:grantUriPermissions="true"/>
+        <activity android:name=".ScreenshotReviewActivity" android:exported="false"/>
         <activity android:name=".ProjectsActivity" android:exported="false"/>
         <activity android:name=".SessionActivity" android:exported="false"/>
         <service android:name=".SessionRecorderService" android:exported="false" android:foregroundServiceType="specialUse">

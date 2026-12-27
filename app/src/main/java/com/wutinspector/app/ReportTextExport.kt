@@ -29,7 +29,7 @@ internal object ReportTextExport {
     private val sessionIdPattern = Regex("[a-f0-9-]{36}")
     private val smallStatus = Regex("[a-z_]{1,64}")
     private val observationReasons = setOf(
-        "session_opt_in_required","invalid_or_unbounded_session_window","selected_target_not_visible_or_installed",
+        "session_opt_in_required","paused_or_interrupted_session","invalid_or_unbounded_session_window","selected_target_not_visible_or_installed",
         "usage_access_not_granted","usage_stats_service_missing","os_usage_events_unavailable","cancelled",
         "os_usage_events_read_error","usage_access_revoked","bounded_os_event_subset","no_matching_os_events_returned",
         "matching_os_events_returned","usage_access_denied","os_usage_query_failed","selected_target_uid_unavailable",
@@ -245,6 +245,21 @@ internal object ReportTextExport {
             } else w.line("Traffic bytes: unknown; unavailable does not mean zero.")
         }
 
+        val comparison=report.capabilities.optJSONObject("selectedSessionComparison")
+        if(comparison!=null){
+            w.line("[Selected session comparison]")
+            w.line("Before session: "+entry(comparison,"beforeSession",sessionIdPattern)+" / after: "+entry(comparison,"afterSession",sessionIdPattern))
+            val delta=comparison.opt("markerCountDelta") as? Number
+            w.line("User-reported marker count delta: "+(delta?.toInt()?.toString()?:"unknown")+"; no causal inference.")
+        }
+        val visual=report.capabilities.optString("reviewedVisualEvidence")
+        if(visual.length in 1..4096&&visual.startsWith("WutInspector — manual reviewed screenshot comparison")){
+            w.line("[Explicitly reviewed visual comparison; no images or filenames]")
+            // Only generated fixed-format numeric/status lines, never free text from image contents.
+            val allowedPrefixes=listOf("Status: ","Grid: ","Exact RGB difference: ","RGB difference with max channel change > ")
+            visual.lines().filter{line->allowedPrefixes.any{line.startsWith(it)}&&line.length<180&&line.matches(Regex("[A-Za-z0-9 .:;%_>×=-]+"))}.forEach(w::line)
+            w.line("Pixel changes are visual observations, not touches, internal calls or causation.")
+        }
         w.line("")
         w.line("Text contains no raw APK, arbitrary strings, arbitrary file paths, passwords, tokens, screenshots or payloads; it is a compact, allowlisted companion to the full ZIP.")
         w.finish()

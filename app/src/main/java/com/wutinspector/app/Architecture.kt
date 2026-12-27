@@ -148,6 +148,9 @@ internal object StudioExport {
                 }
             }
         }
+        report.capabilities.optString("reviewedVisualEvidence").takeIf{it.length in 1..4096&&it.startsWith("WutInspector — manual reviewed screenshot comparison")}?.let{
+            result["visual_comparison.md"]=it
+        }
         result["native_inventory.json"]=native.toString(2)
         result["resource_inventory.json"]=resources.toString(2)
         result["obfuscation_indicators.json"]=JSONObject().put("status",if(classSample>0)"inferred indicator only" else "unknown")
