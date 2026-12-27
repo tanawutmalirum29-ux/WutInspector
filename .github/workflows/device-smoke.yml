@@ -29,10 +29,11 @@ jobs:
         run: |
           sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
           chmod +x gradlew
-          ./gradlew --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
+          ./gradlew --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest :fixture:assembleDebug
           mkdir -p test-apks
           cp app/build/outputs/apk/debug/app-debug.apk test-apks/
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk test-apks/
+          cp fixture/build/outputs/apk/debug/fixture-debug.apk test-apks/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: WutInspector-device-apks
@@ -47,7 +48,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        test: ["staticInspectionAndUi"]
+        test: ["staticInspectionAndUi","interactiveSessionOnDevice"]
     steps:
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
@@ -106,6 +107,8 @@ jobs:
           set -euo pipefail
           adb install -r test-apks/app-debug.apk
           adb install -r test-apks/app-debug-androidTest.apk
+          adb install -r test-apks/fixture-debug.apk
+          adb shell pm grant com.wutinspector.app android.permission.POST_NOTIFICATIONS
 
 
           timeout 150 adb shell am instrument -w -r -e class "com.wutinspector.app.InspectorDeviceTest#$CASE" com.wutinspector.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/wutinspector-instrumentation.txt"

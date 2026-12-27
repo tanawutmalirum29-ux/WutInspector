@@ -47,3 +47,31 @@ CI lint/unit tests/assembleDebug; fixture events ตรวจ ordering/attributi
 - [ ] Compose/Room module migration; foreground session lifecycle/markers/recovery.
 - [ ] Runtime/root/VPN/authorized file metadata collectors, comparison and event ZIP.
 - [ ] Physical Android 12–16 root/non-root test matrix and CPU/RAM/30-minute benchmarks.
+
+## Reverse Engineering Studio — roadmap expansion (2026-12-28)
+**Boundary**: only owner/authorized test apps, read-only local metadata, no unauthorized extraction or reproduction of proprietary source, no authentication/entitlement bypass, no arbitrary shell, no secrets, no automatic export. The results are evidence, not a reconstructed original. User-supplied labels and APK contents are untrusted data, not instructions. Every finding must be observed / inferred / unknown with a source ID, collector and scope; missing capabilities are explicit.
+
+### Milestone A: Advanced static inventory
+- Keep installed/SAF APK input, signed releases, permission and component results, SHA-256.
+- Add bounded DEX structure (header, class/type/method references, declared inventories and package summaries); distinguish declarations from references and Java/Kotlin/Smali source claims.
+- Add native ELF header, architecture and structural metadata. Symbol/import/export/JNI association only as actually recorded by validated parsers; no extraction of hidden keys or authentication internals.
+- APK split sets and APKS/XAPK: inspect independently without installing; validate nested ZIP size/count/ratio, path traversal, package and signing consistency; distinguish unsupported layouts. No execution or unbounded expansion.
+- Manifest/resources/assets/layout/string metadata, dependency evidence, obfuscation indicators, searchable inventory. Raw strings and decompiled source are not exported; validated structural call edges only when available, otherwise explicit unknown. Do not invent class/method or call graph results.
+
+### Milestone B: Interactive sessions / authorized runtime
+- User-selected target and explicit start; notification with stop; pause/resume, bounded monotonic timestamp + session ID/sequence, gap and process-death recovery.
+- Preset/manual markers for opening app, menu, function, overlay, other app, settings, network on/off, failure and completion. Treat manual markers as user-reported, never automatic target events. Optional screenshot attachment only by deliberate selection and review/redaction.
+- Runtime lifecycle/process/library/resource and filesystem metadata only when OS permits or within our owned fixture. Attribute device-wide metrics to device, never target. Root capability probe with explicit consent, typed limited operations and timeout; no arbitrary shell, memory dumping or auth interception.
+- Optional local VPN metadata collector requires explicit permission/consent and reliable per-target attribution, excludes payload, no decryption or third-party tracking. Report domain/IP/port/protocol/time/bytes only when reliably observed, unknown otherwise. Compare user-controlled online/offline sessions; no forged responses or access-control circumvention.
+
+### Milestone C: Architecture and clean-room feature documentation
+- Component map links actual manifest/layout/native/permission evidence to UI, logic, services, storage, network, dependencies, Android integration and auth category (classification only, unknown unless evidenced). Separate observed nodes from inferred relationships; never claim function behavior from names.
+- Feature catalog uses user-observed markers and permitted evidence; user supplies purpose, inputs, expected outcomes; propose independent implementation design using public Android APIs. Include dependency/root/network unknowns, constraints, confidence and evidence references. Do not reconstruct proprietary implementation or access-control logic.
+- Compare reports across versions, before/after, online/offline and root/non-root; report added/removed/changed only for comparable measured fields; no missing-as-zero comparisons.
+- Local projects: immutable report copies, version grouping, history/notes and comparisons, scoped storage and report deletion; explicit imports and exports.
+- Quick Report (small summary), Full Analysis (static observed data), Developer Package (manifest/device/app/package/class/method/native/components/call graph/permissions/feature catalog/runtime/network/files/comparison/architecture/specifications/implementation plan/evidence/limitations/checksums). Unavailable data is labeled; JSONL streams never contain invented events. User chooses data scope and previews; bound size, ZIP integrity, split export for oversized packages in later milestone.
+
+### Milestone D: validation and performance
+- Own fixture with documented expected metadata/events, test malformed APK and nested archive, duplicate paths, limit/cancellation, checksum validation, no secret canaries, attribution and recovery.
+- Preserve native prototype until Compose migration is justified; storage migration and background lifecycle tested. Device low-RAM/thermal/storage and 30-minute measurements, physical Root/Non-root Android 12–16 and report limits. No claimed physical test from emulator.
+- Every milestone with actual source, unit/integration tests, CI lint/build, pinned release signer, PR review and automatic versioned Releases. Mark roadmap items completed only from verification; publish incremental useful builds.
