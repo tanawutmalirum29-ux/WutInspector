@@ -1,0 +1,128 @@
+name: WutInspector independent device checks
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: wutinspector-device-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+      - name: Compile APKs once for all shards
+        run: |
+          sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
+          chmod +x gradlew
+          ./gradlew --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
+          mkdir -p test-apks
+          cp app/build/outputs/apk/debug/app-debug.apk test-apks/
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk test-apks/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: WutInspector-device-apks
+          if-no-files-found: error
+          retention-days: 7
+          path: test-apks/
+  device:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        test: ["staticInspectionAndUi"]
+    steps:
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools
+      - name: Download same compiled APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name WutInspector-device-apks --dir test-apks
+      - name: Start Android emulator
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager emulator 'system-images;android-35;google_apis;x86_64'
+          echo "KERNEL==\"kvm\", OWNER=\"$(id -un)\", MODE=\"0600\"" | sudo tee /etc/udev/rules.d/99-wutinspector-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          export ANDROID_AVD_HOME
+          ANDROID_AVD_HOME=$(mktemp -d "$RUNNER_TEMP/wutinspector-avd.XXXXXXXX")
+          adb start-server
+          echo no | avdmanager create avd -f -n wutinspector35 -k 'system-images;android-35;google_apis;x86_64' --device pixel_2
+          config="$ANDROID_AVD_HOME/wutinspector35.avd/config.ini"
+          sed -i '/^disk.dataPartition.size[[:space:]]*=/d; /^vm.heapSize[[:space:]]*=/d' "$config"
+          echo 'vm.heapSize=512' >> "$config"
+          echo 'disk.dataPartition.size=6144M' >> "$config"
+          emulator -accel-check
+          nohup emulator -avd wutinspector35 -accel on -port 5554 -cores 2 -memory 4096 -no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -no-audio -no-boot-anim -no-metrics -camera-back none > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          deadline=$((SECONDS+300))
+          ready=0
+          previous=
+          while ((ready < 4)); do
+            if ((SECONDS >= deadline)) || ! kill -0 "$pid" 2>/dev/null; then
+              echo "::error::Android emulator failed to boot"; tail -100 "$RUNNER_TEMP/emulator.log"; exit 1
+            fi
+            sleep 3
+            current=$(timeout 8 adb shell pidof system_server 2>/dev/null | tr -d '\r' || true)
+            if [[ "$previous" != "$current" ]]; then ready=0; previous=$current; fi
+            if [[ $current =~ ^[0-9]+$ ]] && timeout 8 adb shell 'test "$(getprop sys.boot_completed)" = 1 && service check window | grep -q ": found" && service check input | grep -q ": found" && pm path android | grep -q "^package:" && settings get global device_provisioned | grep -q "^1"' 2>/dev/null; then
+              ready=$((ready+1))
+            else ready=0; fi
+          done
+          echo "Stable API 35 guest"
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell svc power stayon true
+          adb shell wm size 720x1280
+          adb shell wm density 240
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+      - name: Run only ${{ matrix.test }}
+        env:
+          CASE: ${{ matrix.test }}
+        run: |
+          set -euo pipefail
+          adb install -r test-apks/app-debug.apk
+          adb install -r test-apks/app-debug-androidTest.apk
+
+
+          timeout 150 adb shell am instrument -w -r -e class "com.wutinspector.app.InspectorDeviceTest#$CASE" com.wutinspector.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/wutinspector-instrumentation.txt"
+          grep -Eq 'OK \(1 test\)' "$RUNNER_TEMP/wutinspector-instrumentation.txt"
+      - name: Keep on-device evidence and logs
+        if: always()
+        run: |
+          mkdir -p device-evidence
+          cp "$RUNNER_TEMP/wutinspector-instrumentation.txt" device-evidence/ 2>/dev/null || true
+          cp "$RUNNER_TEMP/emulator.log" device-evidence/ 2>/dev/null || true
+          timeout 15 adb logcat -d -t 2500 > device-evidence/logcat.txt || true
+          timeout 15 adb exec-out screencap -p > device-evidence/last-screen.png || true
+          timeout 15 adb exec-out run-as com.wutinspector.app tar -cf - -C files qa-device > "$RUNNER_TEMP/wutinspector-device.tar" 2>/dev/null || true
+          tar -xf "$RUNNER_TEMP/wutinspector-device.tar" -C device-evidence/ 2>/dev/null || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: WutInspector-${{ matrix.test }}-evidence
+          retention-days: 14
+          path: device-evidence/
