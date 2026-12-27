@@ -31,7 +31,7 @@ internal class AndroidAnalyzer(private val context:Context) {
         .put("installedPicker","visible launcher apps plus WutInspector; Android package visibility applies")
         .put("apkImport","APK and unambiguous XAPK/APKS sets through SAF; split manifest/signature limitations apply")
         .put("root","not requested; root privileges not used or assumed")
-        .put("network","not collected").put("runtime","not collected").put("privateFiles","not collected")
+        .put("network","not collected").put("runtime","user-reported session markers and device-wide RAM only; target runtime not collected").put("privateFiles","not collected")
         .put("internetPermission",false)
 
     fun installed(packageName:String):Report {

@@ -94,12 +94,13 @@ class MainActivity:Activity() {
         button(tr("เลือกแอปในเครื่อง","Choose installed app")){picker()}
         button(tr("นำเข้า APK / XAPK / APKS","Import APK / XAPK / APKS")){openApk()}
         if(activeReport!=null)button(tr("เปิดผลตรวจล่าสุด","View last report")){showReport()}
+        button(tr("บันทึกเซสชัน / Marker","Interactive session")){startActivity(SessionActivity.intent(this))}
         button(tr("ความสามารถและข้อจำกัด","Capabilities & limitations")){capabilityPage()}
         button(if(english)"ภาษาไทย" else "English"){
             english=!english;getPreferences(MODE_PRIVATE).edit().putBoolean("english",english).apply();home()
         }
-        add(text(tr("0.1.0 — Static Analyzer รุ่นแรก: Network/Runtime/Root session ยังไม่เปิดใช้งาน",
-            "0.1.0 first Static Analyzer release. Network/Runtime/Root sessions are not available yet."),14f,muted))
+        add(text(tr("Studio: Static, Marker และ RAM รวมเครื่อง · ยังไม่เก็บ Network/Root/Runtime ของแอป",
+            "Studio: Static inventory, markers and device-wide RAM. No network/root/app runtime collection."),14f,muted))
     }
     private fun capabilityPage(){
         page(tr("ความสามารถ","Capabilities"))
@@ -169,6 +170,7 @@ class MainActivity:Activity() {
         add(card)
         button(tr("บันทึกรายงาน ZIP","Save report ZIP")){exportOptions()}
         button(tr("แผนผังสถาปัตยกรรม","Architecture map")){architecturePage()}
+        if(report.target.optString("source")=="installed") button(tr("เริ่มทดสอบแอปนี้","Record this target")){startActivity(SessionActivity.intent(this,report.target.optString("package")))}
         savedUri?.let{uri->button(tr("แชร์ ZIP ที่บันทึกแล้ว","Share saved ZIP")){
             val share=Intent(Intent.ACTION_SEND).apply {type="application/zip";putExtra(Intent.EXTRA_STREAM,uri)
                 clipData=android.content.ClipData.newUri(contentResolver,"WutInspector report",uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}
