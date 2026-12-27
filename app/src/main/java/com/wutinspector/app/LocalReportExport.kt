@@ -84,11 +84,12 @@ internal class LocalReportStore(context: Context) {
     }
 }
 
-/** Durable prepared ZIP. A file is only visible after writing and validation succeed. */
+/** Durable prepared ZIP or text report. A file is only visible after writing and validation succeed. */
 internal data class PreparedReport internal constructor(val file: File) {
     val name: String get() = file.name
     val displayName: String get() = name
     val size: Long get() = file.length()
+    val mimeType: String get() = LocalReportExport.mimeType(file)
 }
 
 internal class LocalReportExport(context: Context) {
@@ -97,40 +98,53 @@ internal class LocalReportExport(context: Context) {
 
     fun prepare(
         report: Report, level: ReportLevel = ReportLevel.DEVELOPER, session: String? = null
-    ): PreparedReport = synchronized(exportLock) {
+    ): PreparedReport = prepareFile("zip") { stream ->
+        // StudioExport closes its ZipOutputStream; keep the file stream alive for fd.sync.
+        val sink = object : OutputStream() {
+            override fun write(b: Int) = stream.write(b)
+            override fun write(b: ByteArray, off: Int, len: Int) = stream.write(b, off, len)
+            override fun flush() = stream.flush()
+            override fun close() = stream.flush()
+        }
+        StudioExport.write(report, level, sink, session)
+    }
+
+    /** Compact bounded UTF-8 report for upload to text-only chat clients. */
+    fun prepareText(report: Report, session: String? = null): PreparedReport =
+        prepareFile("txt") { stream -> ReportTextExport.write(report, stream, session) }
+
+    private fun prepareFile(extension: String, write: (FileOutputStream) -> Unit): PreparedReport = synchronized(exportLock) {
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create export directory" }
         // There is exactly one writer in this app process; an incomplete temp from
         // a previously terminated process must not consume storage indefinitely.
         directory.listFiles()?.filter { it.name.startsWith("prepare-") && it.name.endsWith(".tmp") }
             ?.forEach { it.delete() }
-        val filename = "WutInspector-${System.currentTimeMillis()}-${UUID.randomUUID().toString().replace("-", "")}.zip"
+        val filename = "WutInspector-${System.currentTimeMillis()}-${UUID.randomUUID().toString().replace("-", "")}.$extension"
         val target = File(directory, filename)
         val temp = File.createTempFile("prepare-", ".tmp", directory)
         try {
             FileOutputStream(temp).use { stream ->
-                // StudioExport closes its ZipOutputStream; this wrapper keeps stream alive for fd.sync.
-                val sink = object : OutputStream() {
-                    override fun write(b: Int) = stream.write(b)
-                    override fun write(b: ByteArray, off: Int, len: Int) = stream.write(b, off, len)
-                    override fun flush() = stream.flush()
-                    override fun close() = stream.flush()
-                }
-                StudioExport.write(report, level, sink, session)
+                write(stream)
                 stream.fd.sync()
             }
             checkCancelled()
-            ReportZipIntegrity.verify(temp)
-            check(temp.renameTo(target)) { "Cannot publish verified ZIP" }
+            verify(temp, extension)
+            check(temp.renameTo(target)) { "Cannot publish verified report" }
             prune(target)
             PreparedReport(target)
         } finally { temp.delete() }
     }
 
-    /** Latest integrity-checked internal ZIP. Call from a background thread. */
-    fun latest(): PreparedReport? = synchronized(exportLock) {
-        files().sortedByDescending { it.lastModified() }.firstOrNull {
+    /** Latest integrity-checked ZIP (existing API). Call from a background thread. */
+    fun latest(): PreparedReport? = latestOf("zip")
+
+    /** Latest integrity-checked text report. Call from a background thread. */
+    fun latestText(): PreparedReport? = latestOf("txt")
+
+    private fun latestOf(extension: String): PreparedReport? = synchronized(exportLock) {
+        files().filter { it.extension == extension }.sortedByDescending { it.lastModified() }.firstOrNull {
             checkCancelled()
-            try { ReportZipIntegrity.verify(it); true }
+            try { verify(it, extension); true }
             catch (e: InterruptedException) { throw e }
             catch (_: Exception) { false }
         }?.let { PreparedReport(it) }
@@ -147,7 +161,7 @@ internal class LocalReportExport(context: Context) {
         val resolver = appContext.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
-            put(MediaStore.MediaColumns.MIME_TYPE, MIME_TYPE)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType(file))
             put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/WutInspector")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
@@ -155,12 +169,12 @@ internal class LocalReportExport(context: Context) {
             ?: error("Cannot create Downloads entry")
         var complete = false
         try {
-            val expected = file.inputStream().use { hashLimited(it, MAX_ZIP_BYTES) }
+            val expected = file.inputStream().use { hashLimited(it, maxBytes(file)) }
             val count = file.inputStream().use { from ->
-                requireNotNull(resolver.openOutputStream(uri, "w")).use { to -> copyLimited(from, to, MAX_ZIP_BYTES) }
+                requireNotNull(resolver.openOutputStream(uri, "w")).use { to -> copyLimited(from, to, maxBytes(file)) }
             }
             check(count == file.length()) { "Incomplete Downloads copy" }
-            val actual = requireNotNull(resolver.openInputStream(uri)).use { hashLimited(it, MAX_ZIP_BYTES) }
+            val actual = requireNotNull(resolver.openInputStream(uri)).use { hashLimited(it, maxBytes(file)) }
             check(expected == actual) { "Downloads copy failed verification" }
             val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
             check(resolver.update(uri, ready, null, null) == 1) { "Cannot finalize Downloads entry" }
@@ -176,7 +190,7 @@ internal class LocalReportExport(context: Context) {
         val file = checkedFile(prepared)
         require(uri.scheme == "content") { "Invalid destination" }
         val count = file.inputStream().use { from ->
-            requireNotNull(appContext.contentResolver.openOutputStream(uri, "wt")).use { to -> copyLimited(from, to, MAX_ZIP_BYTES) }
+            requireNotNull(appContext.contentResolver.openOutputStream(uri, "wt")).use { to -> copyLimited(from, to, maxBytes(file)) }
         }
         check(count == file.length()) { "Incomplete report copy" }
     }
@@ -188,7 +202,7 @@ internal class LocalReportExport(context: Context) {
     fun shareIntent(prepared: PreparedReport): Intent {
         val uri = uri(prepared)
         return Intent(Intent.ACTION_SEND).apply {
-            type = MIME_TYPE
+            type = prepared.mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             clipData = ClipData.newUri(appContext.contentResolver, "WutInspector report", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -223,20 +237,35 @@ internal class LocalReportExport(context: Context) {
         internal const val MIME_TYPE = "application/zip"
         private val exportLock = Any()
         internal const val MAX_ZIP_BYTES = MAX_REPORT_ZIP_BYTES
-        private val filenamePattern = Regex("WutInspector-[0-9]{13}-[a-f0-9]{32}\\.zip")
+        private val filenamePattern = Regex("WutInspector-[0-9]{13}-[a-f0-9]{32}\\.(?:zip|txt)")
+        internal fun mimeType(file: File) = when (file.extension) {
+            "zip" -> MIME_TYPE
+            "txt" -> "text/plain"
+            else -> error("Unknown report type")
+        }
+        private fun maxBytes(file: File) = when (file.extension) {
+            "zip" -> MAX_ZIP_BYTES
+            "txt" -> MAX_REPORT_TEXT_BYTES
+            else -> error("Unknown report type")
+        }
+        private fun verify(file: File, extension: String) = when (extension) {
+            "zip" -> ReportZipIntegrity.verify(file)
+            "txt" -> ReportTextIntegrity.verify(file)
+            else -> error("Unknown report type")
+        }
         internal fun exportDirectory(context: Context) = File(context.filesDir, "report_exports")
         internal fun safeFile(context: Context, filename: String): File {
             require(filenamePattern.matches(filename)) { "Invalid report filename" }
             val folder = exportDirectory(context).canonicalFile
             val file = File(folder, filename)
             require(file.canonicalFile.parentFile == folder && file.canonicalFile == file.absoluteFile)
-            require(file.isFile && file.length() in 1..MAX_ZIP_BYTES) { "Report unavailable" }
+            require(file.isFile && file.length() in 1..maxBytes(file)) { "Report unavailable" }
             return file
         }
     }
 }
 
-/** Read-only provider: exposes only one named, prepared ZIP per explicitly granted URI. */
+/** Read-only provider: exposes only one named, prepared report per explicitly granted URI. */
 class ReportExportProvider : ContentProvider() {
     override fun onCreate() = true
     private fun resolve(uri: Uri): File {
@@ -249,8 +278,7 @@ class ReportExportProvider : ContentProvider() {
     }
 
     override fun getType(uri: Uri): String {
-        resolve(uri)
-        return LocalReportExport.MIME_TYPE
+        return LocalReportExport.mimeType(resolve(uri))
     }
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
