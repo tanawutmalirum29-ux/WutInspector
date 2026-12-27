@@ -18,9 +18,9 @@ class InspectionTest {
         return f
     }
     @Test fun inventoriesOnlyKnownDexNativeNamesAndHashesExactBytes(){
-        val f=fixture("AndroidManifest.xml","classes.dex","classes2.dex","lib/arm64-v8a/libfixture.so","assets/token.txt")
-        try{ val r=ApkInventory.read(f);assertEquals(5,r.entries);assertEquals(listOf("classes.dex","classes2.dex"),r.dex)
-            assertEquals(listOf("arm64-v8a"),r.abis);assertEquals(sha256(f.readBytes()),r.hash);assertFalse(r.json().toString().contains("token.txt"))
+        val f=fixture("AndroidManifest.xml","classes.dex","classes2.dex","lib/arm64-v8a/libfixture.so","assets/token.txt","res/layout/main.xml","resources.arsc")
+        try{ val r=ApkInventory.read(f);assertEquals(7,r.entries);assertEquals(listOf("classes.dex","classes2.dex"),r.dex)
+            assertEquals(listOf("arm64-v8a"),r.abis);assertEquals(sha256(f.readBytes()),r.hash);assertFalse(r.json().toString().contains("token.txt"));assertEquals(1,r.resourceCounts["assets"]);assertEquals(1,r.resourceCounts["layouts"]);assertEquals(1,r.resourceCounts["compiledResourceTables"])
         }finally{f.delete()}
     }
     @Test fun rejectsTraversalAndMissingManifest(){

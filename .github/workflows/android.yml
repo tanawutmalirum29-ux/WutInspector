@@ -34,7 +34,7 @@ jobs:
       - name: Compile, test, lint and assemble debug
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --console=plain :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+          ./gradlew --no-daemon --console=plain :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :fixture:testDebugUnitTest :fixture:lintDebug
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: WutInspector-debug-${{ github.sha }}

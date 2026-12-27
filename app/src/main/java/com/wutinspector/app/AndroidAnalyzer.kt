@@ -129,7 +129,7 @@ internal class AndroidAnalyzer(private val context:Context) {
             "Static metadata only; APK is not executed, extracted or installed.",
             "Package visibility limits installed app discovery; use APK import for other authorized packages.",
             "Permission grants reflect installed target at scan time only; imported APK has no grants.",
-            "No root, private app data, network, runtime, memory dump or raw logs collected.",
+            "Static scan does not use Root or collect private app data, runtime/network traces, memory dumps or raw logs. Optional session observations are separate.",
             "Manifest values, provider paths, arbitrary labels and external filenames omitted; DEX structural declarations are bounded; no original source or method bodies.",
             "Signer digest is evidence, not malware or authenticity verdict; native inventory is ZIP name metadata."
         ))

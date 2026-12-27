@@ -46,9 +46,9 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
-        test: ["staticInspectionAndUi","interactiveSessionOnDevice","durableExportOnDevice"]
+        test: ["staticInspectionAndUi","interactiveSessionOnDevice","durableExportOnDevice","selectedLifecycleAndPermission"]
     steps:
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
@@ -111,14 +111,37 @@ jobs:
           adb shell pm grant com.wutinspector.app android.permission.POST_NOTIFICATIONS
 
 
-          if [ "$CASE" = durableExportOnDevice ]; then test_class="com.wutinspector.app.ReportExportDeviceTest#$CASE"; else test_class="com.wutinspector.app.InspectorDeviceTest#$CASE"; fi
+          if [ "$CASE" = durableExportOnDevice ]; then
+            test_class="com.wutinspector.app.ReportExportDeviceTest#$CASE"
+          elif [ "$CASE" = selectedLifecycleAndPermission ]; then
+            adb shell appops set com.wutinspector.app GET_USAGE_STATS allow
+            test_class="com.wutinspector.app.UsageObservationDeviceTest#$CASE"
+          else
+            test_class="com.wutinspector.app.InspectorDeviceTest#$CASE"
+          fi
           timeout 150 adb shell am instrument -w -r -e class "$test_class" com.wutinspector.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/wutinspector-instrumentation.txt"
           grep -Eq 'OK \(1 test\)' "$RUNNER_TEMP/wutinspector-instrumentation.txt"
+          if [ "$CASE" = selectedLifecycleAndPermission ]; then
+            adb exec-out run-as com.wutinspector.fixture cat files/owned-telemetry-last.json > "$RUNNER_TEMP/owned-fixture.json"
+            python3 - "$RUNNER_TEMP/owned-fixture.json" <<'PY'
+          import json,sys
+          report=json.load(open(sys.argv[1]))
+          assert report["schema"]=="wutinspector.owned_fixture.telemetry.v1"
+          events=report["events"]
+          assert events[0]["type"]=="session_start" and events[-1]["type"]=="session_end"
+          assert any(e["type"]=="counter_increment" for e in events)
+          assert any(e["type"]=="fixture_file_write" and e["details"]["afterBytes"]==1024 for e in events)
+          samples=[e["details"] for e in events if e["type"]=="own_process_sample"]
+          assert samples and any(s["cpuTotalMs"] is not None and s["cpuTotalMs"]>=0 and s["pssKiB"] is not None and s["pssKiB"]>0 for s in samples)
+          print("Own-fixture CPU/PSS samples verified:",len(samples))
+          PY
+          fi
       - name: Keep on-device evidence and logs
         if: always()
         run: |
           mkdir -p device-evidence
           cp "$RUNNER_TEMP/wutinspector-instrumentation.txt" device-evidence/ 2>/dev/null || true
+          cp "$RUNNER_TEMP/owned-fixture.json" device-evidence/ 2>/dev/null || true
           cp "$RUNNER_TEMP/emulator.log" device-evidence/ 2>/dev/null || true
           timeout 15 adb logcat -d -t 2500 > device-evidence/logcat.txt || true
           timeout 15 adb exec-out screencap -p > device-evidence/last-screen.png || true

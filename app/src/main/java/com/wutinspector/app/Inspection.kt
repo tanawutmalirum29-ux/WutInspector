@@ -34,10 +34,11 @@ internal fun boundedCopy(input: InputStream, output: OutputStream, max: Long = M
 
 internal data class Inventory(val bytes: Long, val hash: String, val entries: Int,
                               val dex: List<String>, val libraries: List<String>, val abis: List<String>,
-                              val truncated: Boolean, val manifest: Boolean) {
+                              val truncated: Boolean, val manifest: Boolean, val resourceCounts:Map<String,Int> = emptyMap()) {
     fun json() = JSONObject().put("bytes",bytes).put("sha256",hash).put("zipEntries",entries)
         .put("dex",JSONArray(dex)).put("nativeLibraries",JSONArray(libraries)).put("abis",JSONArray(abis))
         .put("inventoryTruncated",truncated).put("androidManifestPresent",manifest)
+        .put("resourceInventory",JSONObject(resourceCounts).put("scope","ZIP directory category counts only; no resource content or strings read"))
 }
 
 internal object ApkInventory {
@@ -54,6 +55,7 @@ internal object ApkInventory {
         var count=0; var hasManifest=false; var truncated=false; var nameChars=0L
         val dex=linkedSetOf<String>(); val libs=linkedSetOf<String>(); val abis=linkedSetOf<String>()
         val names=HashSet<String>()
+        val resources=linkedMapOf("assets" to 0,"layouts" to 0,"drawables" to 0,"mipmaps" to 0,"xml" to 0,"raw" to 0,"otherRes" to 0,"compiledResourceTables" to 0)
         ZipFile(file).use { zip ->
             val iterator=zip.entries()
             while (iterator.hasMoreElements()) {
@@ -66,6 +68,20 @@ internal object ApkInventory {
                     name.split('/').none { it==".." || it=="." } &&
                     name.none { it.code<32 || it.code==127 }) { "Unsafe APK ZIP entry" }
                 require(names.add(name)) { "Duplicate APK ZIP entry" }
+                if(!entry.isDirectory){
+                    val category=when{
+                        name=="resources.arsc"->"compiledResourceTables"
+                        name.startsWith("assets/")->"assets"
+                        name.startsWith("res/layout/")||name.startsWith("res/layout-")->"layouts"
+                        name.startsWith("res/drawable/")||name.startsWith("res/drawable-")->"drawables"
+                        name.startsWith("res/mipmap/")||name.startsWith("res/mipmap-")->"mipmaps"
+                        name.startsWith("res/xml/")||name.startsWith("res/xml-")->"xml"
+                        name.startsWith("res/raw/")||name.startsWith("res/raw-")->"raw"
+                        name.startsWith("res/")->"otherRes"
+                        else->null
+                    }
+                    category?.let{resources[it]=resources.getValue(it)+1}
+                }
                 if(name=="AndroidManifest.xml"&&!entry.isDirectory) {
                     require(entry.size in 1..(16L*1024*1024)) { "Manifest exceeds size limit" }; hasManifest=true
                 }
@@ -79,7 +95,7 @@ internal object ApkInventory {
             }
         }
         require(hasManifest) { "AndroidManifest.xml missing" }
-        return Inventory(file.length(),digestHex(digest.digest()),count,dex.sorted(),libs.sorted(),abis.sorted(),truncated,hasManifest)
+        return Inventory(file.length(),digestHex(digest.digest()),count,dex.sorted(),libs.sorted(),abis.sorted(),truncated,hasManifest,resources)
     }
 }
 
@@ -88,7 +104,7 @@ internal data class Report(val target: JSONObject,val files: JSONArray,val capab
     fun manifest()=JSONObject().put("schemaVersion",1).put("appVersion",BuildConfig.VERSION_NAME)
         .put("type","static-inspection").put("startEndUtc",timestamp).put("collectorVersions",JSONObject().put("static",1))
         .put("droppedEvents",0).put("limitations",JSONArray(limitations))
-    fun summary(): String = buildString {
+    fun summary(sessionNote:String?=null): String = buildString {
         appendLine("# WutInspector — Static inspection")
         appendLine("Observed at: $timestamp")
         appendLine("Target: "+target.optString("package"))
@@ -97,7 +113,7 @@ internal data class Report(val target: JSONObject,val files: JSONArray,val capab
         appendLine("APK files: "+files.length())
         appendLine("Declared permissions: "+target.optJSONArray("permissions")?.length())
         appendLine("Signer certificate digests: "+target.optJSONArray("signerSha256")?.length())
-        appendLine("No runtime or network evidence was collected.")
+        appendLine(sessionNote ?: "Static scan only: no session or target runtime/network observations attached.")
         appendLine("## Limitations")
         limitations.forEach { appendLine("- $it") }
     }

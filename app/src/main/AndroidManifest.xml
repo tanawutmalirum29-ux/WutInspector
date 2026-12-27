@@ -1,5 +1,6 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -8,6 +9,7 @@
     </queries>
     <application android:theme="@style/AppTheme" android:label="WutInspector" android:icon="@drawable/ic_app" android:allowBackup="false" android:supportsRtl="true">
         <provider android:name=".ReportExportProvider" android:authorities="${applicationId}.reports" android:exported="false" android:grantUriPermissions="true"/>
+        <activity android:name=".ScreenshotReviewActivity" android:exported="false"/>
         <activity android:name=".ProjectsActivity" android:exported="false"/>
         <activity android:name=".SessionActivity" android:exported="false"/>
         <service android:name=".SessionRecorderService" android:exported="false" android:foregroundServiceType="specialUse">
