@@ -26,6 +26,17 @@ class ArchitectureTest {
             for(j in 0 until refs.length())assertTrue(refs.getString(j) in known)
         }
     }
+    @Test fun selectedSessionIsAttributedAndMarkersAreNotFunctionTraces(){
+        val rows=mutableListOf<SessionEvent>()
+        val engine=SessionEngine("com.fixture.app",{1000L},{100L},rows::add)
+        engine.mark(SessionMarker.OPEN_MENU);engine.connectivity(true,true,"wifi");engine.stop()
+        val session=rows.joinToString("\n"){it.json().toString()}
+        val docs=StudioExport.documents(report,ReportLevel.DEVELOPER,session)
+        assertTrue(docs.getValue("runtime_timeline.jsonl").contains("OPEN_MENU"))
+        assertTrue(docs.getValue("feature_catalog.json").contains("user-reported"))
+        assertEquals("unknown",JSONObject(docs.getValue("network_summary.json")).getString("targetTraffic"))
+        assertThrows(IllegalArgumentException::class.java){StudioExport.documents(report,ReportLevel.DEVELOPER,session.replace("com.fixture.app","com.other.app"))}
+    }
     @Test fun developerPackageHasRequiredEntriesAndDoesNotInventUnknownEvents(){
         val docs=StudioExport.documents(report,ReportLevel.DEVELOPER)
         for(n in listOf("manifest.json","device_info.json","app_structure.json","package_inventory.json","class_inventory.json","method_inventory.json","native_inventory.json","component_map.json","call_graph.json","permissions.json","feature_catalog.json","runtime_timeline.jsonl","network_summary.json","filesystem_changes.jsonl","session_comparison.json","architecture.md","feature_specifications.md","implementation_plan.md","evidence_index.json","limitations.md"))assertTrue(n,docs.containsKey(n))
