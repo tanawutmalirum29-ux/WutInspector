@@ -44,10 +44,12 @@ internal class AndroidAnalyzer(private val context:Context) {
         val total=paths.sumOf{File(it).length()}
         require(total in 1..MAX_APK_BYTES) { "APK files exceed the size limit" }
         val files=JSONArray()
+        val budget=AdvancedApkStructure.Budget()
         paths.forEachIndexed { index,path ->
             checkCancelled()
             val inventory=ApkInventory.read(File(path))
-            files.put(inventory.json().put("part",if(index==0)"base" else "split-"+index))
+            files.put(inventory.json().put("part",if(index==0)"base" else "split-"+index)
+                .put("advancedStructure",AdvancedApkStructure.inspect(File(path),budget)))
         }
         return report(info,files,true)
     }
@@ -58,12 +60,13 @@ internal class AndroidAnalyzer(private val context:Context) {
             val inventory=ApkInventory.read(source)
             @Suppress("DEPRECATION")
             val info=pm.getPackageArchiveInfo(source.absolutePath,flags) ?: error("Android could not parse this APK")
-            report(info,JSONArray().put(inventory.json().put("part","imported")),false)
+            report(info,JSONArray().put(inventory.json().put("part","imported").put("advancedStructure",AdvancedApkStructure.inspect(source))),false)
         }else{
             val base=parts.singleOrNull{it.baseCandidate} ?: error("Bundle base APK not uniquely identified")
             @Suppress("DEPRECATION")
             val info=pm.getPackageArchiveInfo(base.file.absolutePath,flags) ?: error("Android could not parse bundle base")
             val files=JSONArray()
+            val budget=AdvancedApkStructure.Budget()
             parts.forEachIndexed{index,part->
                 val inventory=ApkInventory.read(part.file)
                 @Suppress("DEPRECATION")
@@ -75,6 +78,7 @@ internal class AndroidAnalyzer(private val context:Context) {
                 val partCert=partInfo?.let{certs(it)}.orEmpty()
                 require(baseCert.isEmpty()||partCert.isEmpty()||baseCert==partCert){"Bundle contains mismatching signer"}
                 files.put(inventory.json().put("part",if(part==base)"base" else "split-"+index)
+                    .put("advancedStructure",AdvancedApkStructure.inspect(part.file,budget))
                     .put("packageValidation",if(partInfo!=null)"package matched base" else "unavailable; Android could not parse split independently")
                     .put("signerValidation",if(baseCert.isNotEmpty()&&partCert.isNotEmpty())"matched current signer digests" else "unavailable"))
             }
@@ -126,7 +130,7 @@ internal class AndroidAnalyzer(private val context:Context) {
             "Package visibility limits installed app discovery; use APK import for other authorized packages.",
             "Permission grants reflect installed target at scan time only; imported APK has no grants.",
             "No root, private app data, network, runtime, memory dump or raw logs collected.",
-            "Manifest values, provider paths, arbitrary labels and external filenames omitted.",
+            "Manifest values, provider paths, arbitrary labels and external filenames omitted; DEX structural declarations are bounded; no original source or method bodies.",
             "Signer digest is evidence, not malware or authenticity verdict; native inventory is ZIP name metadata."
         ))
     }

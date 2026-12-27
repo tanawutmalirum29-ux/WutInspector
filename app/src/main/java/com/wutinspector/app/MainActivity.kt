@@ -95,6 +95,7 @@ class MainActivity:Activity() {
         button(tr("เลือกแอปในเครื่อง","Choose installed app")){picker()}
         button(tr("นำเข้า APK / XAPK / APKS","Import APK / XAPK / APKS")){openApk()}
         if(activeReport!=null)button(tr("เปิดผลตรวจล่าสุด","View last report")){showReport()}
+        button(tr("โปรเจกต์วิเคราะห์","Analysis projects")){startActivity(Intent(this,ProjectsActivity::class.java).putExtra("english",english))}
         button(tr("บันทึกเซสชัน / Marker","Interactive session")){startActivity(SessionActivity.intent(this))}
         button(tr("ความสามารถและข้อจำกัด","Capabilities & limitations")){capabilityPage()}
         button(if(english)"ภาษาไทย" else "English"){
@@ -193,6 +194,8 @@ class MainActivity:Activity() {
         add(card)
         button(tr("บันทึกรายงาน ZIP","Save report ZIP")){exportOptions()}
         button(tr("แผนผังสถาปัตยกรรม","Architecture map")){architecturePage()}
+        button(tr("บันทึกในโปรเจกต์","Save to project")){ProjectsActivity.openForReport(this,report,english)}
+        button(tr("ค้นหาชื่อ Class / Component","Search class / component")){searchInventory()}
         if(report.target.optString("source")=="installed") button(tr("เริ่มทดสอบแอปนี้","Record this target")){startActivity(SessionActivity.intent(this,report.target.optString("package")))}
         savedUri?.let{uri->button(tr("แชร์ ZIP ที่บันทึกแล้ว","Share saved ZIP")){
             val share=Intent(Intent.ACTION_SEND).apply {type="application/zip";putExtra(Intent.EXTRA_STREAM,uri)
@@ -204,6 +207,29 @@ class MainActivity:Activity() {
         // Limit on-screen text, but the full sanitized report is in the ZIP.
         val preview=report.preview()
         add(text(preview.take(80000)+if(preview.length>80000) "\n[Preview truncated; ZIP contains full bounded report]" else "",13f))
+    }
+    private fun searchInventory(){
+        val report=activeReport?:return
+        page(tr("ค้นหาโครงสร้าง","Search structure"))
+        val field=EditText(this).apply{hint=tr("ชื่อ Class / Component","Class / component name");setTextColor(white);setHintTextColor(muted);setSingleLine(true)}
+        add(field)
+        val result=text("",14f)
+        button(tr("ค้นหา","Search")){
+            val q=field.text.toString().trim()
+            val names=linkedSetOf<String>()
+            val components=report.target.optJSONArray("components")?:org.json.JSONArray()
+            for(i in 0 until components.length())components.optJSONObject(i)?.optString("name")?.let{names.add(it)}
+            for(i in 0 until report.files.length()){
+                val ds=report.files.optJSONObject(i)?.optJSONObject("advancedStructure")?.optJSONArray("dex")?:continue
+                for(j in 0 until ds.length()){
+                    val cs=ds.optJSONObject(j)?.optJSONArray("classes")?:continue
+                    for(k in 0 until cs.length())cs.optJSONObject(k)?.optString("name")?.let{names.add(it)}
+                }
+            }
+            val matches=names.filter{it.contains(q,true)}
+            result.text=tr("พบในรายการที่ตรวจได้ ","Matches in observed inventory: ")+matches.size+"\n"+matches.take(80).joinToString("\n")
+        }
+        button(tr("กลับ","Back")){showReport()};add(result)
     }
     private fun architecturePage(){
         val report=activeReport?:return

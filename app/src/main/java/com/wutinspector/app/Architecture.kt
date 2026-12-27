@@ -103,9 +103,20 @@ internal object StudioExport {
         if(level==ReportLevel.FULL) return result
         result["app_structure.json"]=JSONObject().put("identity",report.target.optString("package"))
             .put("components",report.target.optJSONArray("components")?:JSONArray()).put("apkParts",report.files.length()).toString(2)
-        result["package_inventory.json"]=JSONObject().put("status","observed").put("targetPackage",report.target.optString("package")).toString(2)
-        result["class_inventory.json"]=unavailable("DEX class parser not available in this report.").toString(2)
-        result["method_inventory.json"]=unavailable("DEX method parser not available in this report.").toString(2)
+        val dexInventory=JSONArray()
+        for(i in 0 until report.files.length()){
+            val part=report.files.optJSONObject(i)?:continue
+            val dex=part.optJSONObject("advancedStructure")?.optJSONArray("dex")?:continue
+            for(j in 0 until dex.length()){
+                val item=dex.optJSONObject(j)?:continue
+                dexInventory.put(JSONObject().put("apkPart",part.optString("part")).put("dex",item))
+            }
+        }
+        fun inventory(key:String)=JSONObject().put("status",if(dexInventory.length()>0)"observed or explicitly limited per DEX entry" else "unknown")
+            .put("targetPackage",report.target.optString("package")).put("kind",key).put("dexEntries",dexInventory)
+        result["package_inventory.json"]=inventory("package summaries").toString(2)
+        result["class_inventory.json"]=inventory("bounded declared class identifiers").toString(2)
+        result["method_inventory.json"]=inventory("declared method counts and referenced counts; no method bodies or names").toString(2)
         result["native_inventory.json"]=report.files.toString(2)
         result["call_graph.json"]=unavailable("Function bodies and call edges not observed.").toString(2)
         val markers=JSONArray()
