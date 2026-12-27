@@ -185,7 +185,7 @@ internal object StudioExport {
         result["runtime_observations.json"]=JSONObject().put("source","selected authorized target lifecycle from Android UsageStats when available")
             .put("lifecycle",collector?.optJSONObject("lifecycle")?:unavailable("No OS usage lifecycle observation attached"))
             .put("deviceRamSamples",sessionData.count("device_memory")).toString(2)
-        result["session_comparison.json"]=sessionData.withinSession().put("crossSessionComparison","unknown; no second session attached").toString(2)
+        result["session_comparison.json"]=(report.capabilities.optJSONObject("selectedSessionComparison")?:sessionData.withinSession().put("crossSessionComparison","unknown; no second session attached")).toString(2)
         result["feature_specifications.md"]="# Clean-room feature specifications\nNo feature behavior established by this static report.\nFor each authorized observed feature document purpose, inputs, outputs, steps, evidence IDs, dependency on network/root (unknown until measured), public Android APIs, constraints and confidence. Do not copy implementation or access-control logic.\n"
         result["implementation_plan.md"]="# Independent implementation plan\n1. Define desired user-facing behavior from authorized observations.\n2. Design original UI and interfaces using public Android APIs.\n3. Implement and verify using owned fixtures; preserve authorization boundaries.\n4. Record tests and unknowns.\nNo generated source or presumed original code.\n"
         manifest.put("uncollectedStreams",JSONArray(if(rows.isEmpty())listOf("runtime_timeline.jsonl","filesystem_changes.jsonl") else listOf("filesystem_changes.jsonl")))

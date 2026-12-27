@@ -35,6 +35,7 @@ class MainActivity:Activity() {
     private var sessionKey=""
     private var pendingImport:android.net.Uri?=null
     private var requestedRecording=false
+    private var comparisonForExport:JSONObject?=null
     private lateinit var root:LinearLayout
     private lateinit var content:LinearLayout
     private lateinit var status:TextView
@@ -132,9 +133,27 @@ class MainActivity:Activity() {
         page(tr("เพิ่มเติม","More"),"more")
         button(tr("โปรเจกต์วิเคราะห์","Analysis projects"),primary=false){startActivity(Intent(this,ProjectsActivity::class.java).putExtra("english",english))}
         button(tr("ความสามารถและ Root","Capabilities & Root"),primary=false){capabilityPage()}
+        button(tr("อนุญาตข้อมูลการใช้งาน Android","Android usage observation"),primary=false){usageSettings()}
         button(tr("เซสชันและ Marker ขั้นสูง","Advanced session"),primary=false){startActivity(SessionActivity.intent(this))}
         button(if(english)"ภาษาไทย" else "English",primary=false){english=!english;getPreferences(MODE_PRIVATE).edit().putBoolean("english",english).apply();home()}
         button(tr("กลับ","Back"),primary=false){home()}
+    }
+    private fun usageSettings(){
+        page(tr("เก็บหลักฐานจาก Android","Android usage evidence"),"usage")
+        val observer=AuthorizedUsageObservation(applicationContext)
+        add(text(tr("เมื่อเปิดและอนุญาต Usage Access แอปจะเก็บเฉพาะประเภทเหตุการณ์ Lifecycle ของแอปที่เลือก และสถิติรวมตาม UID เมื่อ Android รองรับ ไม่บันทึกชื่อคลาส การแตะ รหัสผ่าน หรือปลายทางเครือข่าย",
+            "With explicit Usage Access and opt-in, collect only selected-target lifecycle event types and UID aggregates where Android permits. No class names, touches, credentials or endpoints."),14f,muted))
+        add(text(tr("สิทธิ์ Android: ","Android permission: ")+(if(observer.hasUsageAccess())tr("เปิดแล้ว","Granted") else tr("ยังไม่ได้อนุญาต","Not granted")),15f,mint,true))
+        val opt=CheckBox(this).apply{
+            text=tr("เปิดการเก็บหลักฐานในเซสชันใหม่","Enable observation for next recorded session")
+            setTextColor(white);isChecked=prefs.getBoolean("usageOptIn",false)
+            setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean("usageOptIn",checked).apply()}
+        }
+        add(opt)
+        button(tr("เปิดหน้าขอสิทธิ์ Android","Open Android Usage Access settings")){
+            runCatching{startActivity(observer.settingsIntent())}.onFailure{toast(tr("ไม่พบเมนูสิทธิ์บนเครื่องนี้","Settings unavailable on this device"))}
+        }
+        button(tr("กลับ","Back"),primary=false){more()}
     }
     private fun capabilityPage(){
         page(tr("ความสามารถและ Root","Capabilities & Root"),"root")
@@ -213,7 +232,9 @@ class MainActivity:Activity() {
         work=executor.submit{
             val result=runCatching{
                 val r=block()
-                rootObservation?.let{r.capabilities.put("root",it.json())}
+                rootObservation?.let{r.capabilities.put("rootPreviousObservation",it.json())}
+                    ?:runCatching{prefs.getString("rootObservation",null)?.let{r.capabilities.put("rootPreviousObservation",JSONObject(it))}}
+                r.capabilities.put("rootUsedInStaticScan",false)
                 checkCancelled()
                 reportStore.save(r)
                 r
@@ -221,7 +242,7 @@ class MainActivity:Activity() {
             runOnUiThread{
                 if(isDestroyed||token!=generation)return@runOnUiThread
                 work=null
-                result.onSuccess{activeReport=it;prefs.edit().remove("sessionId").remove("sessionTarget").apply();showReport()}
+                result.onSuccess{activeReport=it;comparisonForExport=null;prefs.edit().remove("sessionId").remove("sessionTarget").remove("sessionUsageOptIn").apply();showReport()}
                     .onFailure{
                         page(tr("วิเคราะห์ไม่สำเร็จ","Inspection failed"),"error")
                         add(text(tr("ไฟล์ไม่ถูกต้อง มีขนาดเกินขีดจำกัด พื้นที่ไม่พอ หรือ Android ไม่อนุญาต โปรดลองใหม่",
@@ -247,7 +268,7 @@ class MainActivity:Activity() {
         sessionKey=active?.id+":"+active?.phase
         val matching=active!=null&&active.target==report.target.optString("package")
         if(matching){
-            if(reportSessionId(report)==null)prefs.edit().putString("sessionId",active.id).putString("sessionTarget",active.target).apply()
+            if(reportSessionId(report)==null)prefs.edit().putString("sessionId",active.id).putString("sessionTarget",active.target).putBoolean("sessionUsageOptIn",false).apply()
             add(text(tr("กำลังบันทึกการทดลอง","Recording test session"),15f,mint,true))
             add(text(tr("บันทึก Marker และ RAM/สถานะเครือข่ายรวมเครื่อง ไม่อ่านการสัมผัสหรือข้อมูลลับของแอป",
                 "Records markers and device-wide RAM/connectivity; not app touches or private data."),13f,muted))
@@ -257,6 +278,7 @@ class MainActivity:Activity() {
             button(tr("หยุดและส่งออก ZIP","Stop and export ZIP")){stopAndExport()}
         }else{
             button(tr("ส่งออก ZIP","Export ZIP")){exportReport(ReportLevel.DEVELOPER)}
+            button(tr("ส่งออก TXT สำหรับ ChatGPT","Export TXT for ChatGPT"),primary=false){exportReport(ReportLevel.DEVELOPER,asText=true)}
             if(report.target.optString("source")=="installed"&&active==null)
                 button(tr("เริ่มบันทึกการทดลอง","Record a test"),primary=false){requestSession()}
             if(reportSessionId(report)!=null)add(text(tr("จะรวมเซสชันทดลองของรายงานนี้ใน ZIP","This report's test session is included in ZIP"),13f,muted))
@@ -292,7 +314,7 @@ class MainActivity:Activity() {
             val s=SessionRecorderService.snapshot
             if(s?.target==target){
                 startingSession=false
-                prefs.edit().putString("sessionId",s.id).putString("sessionTarget",target).apply();showReport()
+                prefs.edit().putString("sessionId",s.id).putString("sessionTarget",target).putBoolean("sessionUsageOptIn",prefs.getBoolean("usageOptIn",false)).apply();showReport()
                 runCatching {
                     val launch=packageManager.getLaunchIntentForPackage(target)?:return@runCatching
                     SessionRecorderService.command(this,SessionRecorderService.MARK,marker=SessionMarker.OPEN_TARGET)
@@ -317,23 +339,53 @@ class MainActivity:Activity() {
         handler.postDelayed({waitStopped()},150)
     }
 
-    private fun exportReport(level:ReportLevel){
+    private fun readSession(file:File):String{
+        val out=java.io.ByteArrayOutputStream()
+        SessionRecorderService.storage(this).export(file,out)
+        return out.toString("UTF-8")
+    }
+    private fun collectEvidence(report:Report,timeline:String?,optedIn:Boolean):Report {
+        val capabilities=JSONObject(report.capabilities.toString())
+        val data=SessionEvidence.parse(timeline,report.target.optString("package"))
+        if(data.rows.isNotEmpty()){
+            val reason=when{
+                !optedIn->"User did not opt in for this session"
+                data.rows.any{it.optString("category") in setOf("pause","resume","recording_gap")}->"Paused/interrupted session; collection excludes unrecorded intervals"
+                data.start==null||data.end==null||data.end<data.start->"Wall clock window invalid"
+                else->null
+            }
+            val obs=JSONObject().put("sessionId",data.sessionId).put("target",data.target)
+            if(reason!=null){
+                val uncollected=JSONObject().put("status","unavailable").put("reason",reason)
+                obs.put("lifecycle",uncollected).put("uidNetwork",JSONObject(uncollected.toString()))
+            }else{
+                val observer=AuthorizedUsageObservation(applicationContext)
+                obs.put("lifecycle",observer.collectLifecycle(data.target!!,data.start!!,data.end!!,true).toJson())
+                obs.put("uidNetwork",observer.collectNetwork(data.target!!,data.start!!,data.end!!,true).toJson())
+            }
+            capabilities.put("sessionObservations",obs)
+        }
+        comparisonForExport?.let{capabilities.put("selectedSessionComparison",it)}
+        return report.copy(capabilities=capabilities)
+    }
+    private fun exportReport(level:ReportLevel,asText:Boolean=false){
         val report=activeReport?:return
         if(work?.isDone==false||stoppingSession)return
         val id=reportSessionId(report)
-        page(tr("กำลังสร้าง ZIP","Preparing ZIP"),"export")
+        page(if(asText)tr("กำลังสร้าง TXT","Preparing TXT") else tr("กำลังสร้าง ZIP","Preparing ZIP"),"export")
         add(ProgressBar(this));add(text(tr("สร้างไฟล์ในเครื่อง ตรวจความสมบูรณ์ และเปิดแชร์","Create and verify a local file, then share"),14f,muted))
         val token=++generation
         work=executor.submit{
             val result=runCatching{
-                val timeline=if(level==ReportLevel.DEVELOPER&&id!=null){
+                val timeline=if((level==ReportLevel.DEVELOPER||asText)&&id!=null){
                     val store=SessionRecorderService.storage(this)
                     val file=store.files().firstOrNull{it.name==id+".jsonl"}
                     if(file!=null){
-                        val out=java.io.ByteArrayOutputStream();store.export(file,out);out.toString("UTF-8")
+                        readSession(file)
                     }else null
                 }else null
-                val prepared=exports.prepare(report,level,timeline)
+                val evidenceReport=collectEvidence(report,timeline,prefs.getBoolean("sessionUsageOptIn",false))
+                val prepared=if(asText)exports.prepareText(evidenceReport,timeline)else exports.prepare(evidenceReport,level,timeline)
                 val downloaded=runCatching{exports.publish(prepared)}.getOrNull()
                 Pair(prepared,downloaded)
             }
@@ -343,10 +395,10 @@ class MainActivity:Activity() {
                 result.onSuccess{(prepared,downloaded)->
                     showReport()
                     message(if(downloaded!=null)tr("บันทึกแล้ว: Downloads/WutInspector","Saved: Downloads/WutInspector") else tr("บันทึกไฟล์ใน WutInspector แล้ว","Saved in WutInspector"))
-                    try{startActivity(Intent.createChooser(exports.shareIntent(prepared),tr("ส่งออกรายงาน ZIP","Share ZIP report")))}
+                    try{startActivity(Intent.createChooser(exports.shareIntent(prepared),if(asText)tr("แชร์รายงาน TXT","Share TXT report")else tr("ส่งออกรายงาน ZIP","Share ZIP report")))}
                     catch(_:Exception){toast(tr("ไฟล์บันทึกแล้ว แต่ไม่พบแอปสำหรับแชร์","File saved, but no sharing app is available"))}
                 }.onFailure{
-                    showReport();message(tr("สร้าง ZIP ไม่สำเร็จ รายงานยังอยู่ ลองส่งออกอีกครั้ง","ZIP creation failed; report retained. Try again."))
+                    showReport();message(tr("สร้างรายงานไม่สำเร็จ ข้อมูลยังอยู่ ลองส่งออกอีกครั้ง","Report creation failed; report retained. Try again."))
                 }
             }
         }
@@ -358,10 +410,40 @@ class MainActivity:Activity() {
         button(tr("บันทึกในโปรเจกต์","Save to project"),primary=false){ProjectsActivity.openForReport(this,report,english)}
         button(tr("แผนผังสถาปัตยกรรม","Architecture"),primary=false){architecturePage()}
         button(tr("ค้นหา Class / Component","Search classes / components"),primary=false){searchInventory()}
+        button(tr("เปรียบเทียบ 2 เซสชันล่าสุด","Compare 2 latest sessions"),primary=false){compareSessions()}
         button(tr("ส่งออก Quick Report","Export Quick Report"),primary=false){exportReport(ReportLevel.QUICK)}
         button(tr("ส่งออก Full Analysis","Export Full Analysis"),primary=false){exportReport(ReportLevel.FULL)}
         add(text(tr("ตัวอย่างข้อมูลที่ตรวจพบ","Observed report preview"),16f,mint,true))
         add(text(report.preview().take(20000),13f))
+    }
+    private fun compareSessions(){
+        val report=activeReport?:return
+        if(work?.isDone==false)return
+        page(tr("กำลังเปรียบเทียบ","Comparing sessions"),"details")
+        val token=++generation
+        work=executor.submit{
+            val result=runCatching{
+                val store=SessionRecorderService.storage(this)
+                val valid=store.files().mapNotNull{file->
+                    val terminal=runCatching{store.recent(file,1).lastOrNull()}.getOrNull()
+                    if(terminal?.optString("targetPackage")==report.target.optString("package")&&terminal.optString("category") in setOf("session_end","recording_gap"))
+                        runCatching{SessionEvidence.parse(readSession(file),report.target.optString("package"))}.getOrNull()
+                    else null
+                }.take(2)
+                require(valid.size==2)
+                SessionEvidence.compare(valid[1],valid[0])
+            }
+            runOnUiThread{
+                if(isDestroyed||token!=generation)return@runOnUiThread
+                work=null
+                page(tr("เปรียบเทียบเซสชัน","Session comparison"),"details")
+                result.onSuccess{comparison->comparisonForExport=comparison
+                    add(text(comparison.toString(2),13f))
+                    button(tr("ส่งออก TXT พร้อมผลเปรียบเทียบ","Export TXT with comparison")){exportReport(ReportLevel.DEVELOPER,asText=true)}
+                }.onFailure{add(text(tr("ต้องมีเซสชันที่หยุดแล้วอย่างน้อย 2 ครั้งของแอปเดียวกัน","Two completed same-target sessions required")))}
+                button(tr("กลับรายงาน","Back to report"),primary=false){showReport()}
+            }
+        }
     }
     private fun architecturePage(){
         val report=activeReport?:return
@@ -408,12 +490,12 @@ class MainActivity:Activity() {
             handler.postDelayed(this,1500)
         }
     }
-    override fun onResume(){super.onResume();handler.post(refresh)}
+    override fun onResume(){super.onResume();handler.post(refresh);if(screen=="usage")usageSettings()}
     override fun onPause(){handler.removeCallbacks(refresh);super.onPause()}
     private fun handleBack():Boolean{
         if(screen=="report"&&SessionRecorderService.snapshot!=null)return false
         if(screen=="details"){showReport();return true}
-        if(screen=="root"){more();return true}
+        if(screen=="root"||screen=="usage"){more();return true}
         if(screen in setOf("working","export","loading")&&work?.isDone==false){toast(tr("กำลังทำงาน โปรดรอสักครู่","Working, please wait"));return true}
         if(screen!="home"){home();return true}
         return false
