@@ -25,7 +25,7 @@ internal data class StaticSnapshot(
         const val MAX_TOTAL_INVENTORY=5000
         const val MAX_REPORT_BYTES=768*1024
         private val hashPattern=Regex("[0-9a-f]{64}")
-        private val partPattern=Regex("base|imported|split-[1-9][0-9]{0,2}")
+        private val partPattern=Regex("base|imported|split-[0-9]{1,3}")
         private val dexPattern=Regex("classes(?:[0-9]+)?\\.dex")
         private val nativePattern=Regex("lib/[A-Za-z0-9_-]{1,32}/[A-Za-z0-9_.+-]{1,160}\\.so")
         private val abiPattern=Regex("[A-Za-z0-9_-]{1,32}")
@@ -46,7 +46,7 @@ internal data class StaticSnapshot(
         fun fromReport(report:Report):StaticSnapshot{
             val t=report.target
             val packageName=safeIdentifier(t.textOrNull("package"))?:error("Invalid package")
-            val source=t.textOrNull("source")?.takeIf{it=="installed"||it=="imported-apk"}
+            val source=t.textOrNull("source")?.takeIf{it in setOf("installed","imported-apk","imported-apk-set")}
             fun <T,K> collect(a:JSONArray?,complete:Boolean,cap:Int=MAX_COLLECTION,key:(T)->K,parse:(Any?)->T?):ObservedSet<T>?{
                 if(a==null)return null
                 var all=complete&&a.length()<=cap
@@ -61,7 +61,7 @@ internal data class StaticSnapshot(
                 val p=raw as? JSONObject?:return@collect null
                 val name=safeIdentifier(p.textOrNull("name"))?:return@collect null
                 val grant=p.textOrNull("grant")?.takeIf{it in grantKinds}
-                PermissionObservation(name,if(source=="installed")grant?.takeUnless{it=="not-applicable"} else if(source=="imported-apk")"not-applicable" else null)
+                PermissionObservation(name,if(source=="installed")grant?.takeUnless{it=="not-applicable"} else if(source=="imported-apk"||source=="imported-apk-set")"not-applicable" else null)
             }
             val components=collect(t.optJSONArray("components"),t.boolOrNull("componentInventoryTruncated")==false,key={c:ComponentObservation->c.key}){raw->
                 val c=raw as? JSONObject?:return@collect null
@@ -94,7 +94,7 @@ internal data class StaticSnapshot(
                 perms,components,signers,parts)
         }
         internal fun valid(snapshot:StaticSnapshot):Boolean{
-            if(safeIdentifier(snapshot.packageName)==null||snapshot.source?.let{it!="installed"&&it!="imported-apk"}==true||
+            if(safeIdentifier(snapshot.packageName)==null||snapshot.source?.let{it !in setOf("installed","imported-apk","imported-apk-set")}==true||
                 runCatching{time(snapshot.timestamp)}.isFailure||snapshot.versionName?.let{safeIdentifier(it)==null}==true||
                 snapshot.versionCode?.let{it<0}==true||listOf(snapshot.minSdk,snapshot.targetSdk,snapshot.observedAndroidApi).any{it!=null&&sdk(it)==null}||
                 snapshot.uid?.let{it<0||snapshot.source!="installed"}==true)return false
@@ -102,7 +102,7 @@ internal data class StaticSnapshot(
                 (o.values.size<=cap&&o.values.map(key).distinct().size==o.values.size&&o.values.all(test))
             if(!unique(snapshot.permissions,MAX_COLLECTION,{it.name},{safeIdentifier(it.name)!=null&&
                     (it.grant==null||it.grant in grantKinds)&&
-                    (snapshot.source!="imported-apk"||it.grant=="not-applicable")&&
+                    (snapshot.source !in setOf("imported-apk","imported-apk-set")||it.grant=="not-applicable")&&
                     (snapshot.source!="installed"||it.grant!="not-applicable")}))return false
             if(!unique(snapshot.components,MAX_COLLECTION,{it.key},{it.kind in componentKinds&&safeIdentifier(it.name)!=null}))return false
             if(!unique(snapshot.signers,64,{it},{hashPattern.matches(it)})||snapshot.signers?.values?.isEmpty()==true)return false

@@ -83,7 +83,7 @@ internal class AndroidAnalyzer(private val context:Context) {
                     .put("signerValidation",if(baseCert.isNotEmpty()&&partCert.isNotEmpty())"matched current signer digests" else "unavailable"))
             }
             val output=report(info,files,false)
-            output.target.put("source","imported-apk-set").put("manifestScope","base only; split declarations and signatures not independently verified")
+            output.target.put("source","imported-apk-set").put("permissionsInventoryTruncated",true).put("componentInventoryTruncated",true).put("manifestScope","base only; split declarations and signatures not independently verified")
             output.copy(limitations=output.limitations+listOf("APK set is not installed or merged; split manifest/signature compatibility is unverified. Multiple variant bundles must be separated before inspection."))
         }
     }
