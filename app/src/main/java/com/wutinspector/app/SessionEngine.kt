@@ -88,6 +88,15 @@ internal class SessionEngine(
             .put("scope","device_aggregate").put("targetAttribution","unknown")
             .put("totalBytes",totalBytes).put("availableBytes",availableBytes).put("lowMemory",lowMemory))
     }
+    private var lastConnectivity:Triple<Boolean,Boolean,String>?=null
+    fun connectivity(connected:Boolean,validated:Boolean,transport:String){
+        if(phase!=SessionPhase.RECORDING||transport !in setOf("wifi","cellular","ethernet","vpn","other","none")||!allow())return
+        val value=Triple(connected,validated,transport)
+        if(value==lastConnectivity)return
+        emit("device_connectivity","android_connectivity_manager",JSONObject().put("connected",connected)
+            .put("validated",validated).put("transport",transport).put("scope","device_aggregate").put("targetAttribution","unknown"))
+        lastConnectivity=value
+    }
     fun stop(reason:String = "user") {
         if(!isActive) return
         val allowed = setOf("user","duration_limit","event_limit","service_destroyed","permission_lost","storage_error")

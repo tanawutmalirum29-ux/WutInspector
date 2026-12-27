@@ -69,7 +69,7 @@ class SessionActivity:Activity() {
             i
         }
         body.addView(text("W / INSPECTOR • บันทึกเซสชัน",23f))
-        body.addView(text("เลือกแอปที่มีสิทธิ์ตรวจสอบ • เปิดเองและหยุดเอง\nบันทึกเวลา/หมายเหตุที่เลือก และ RAM รวมทั้งเครื่องเท่านั้น ไม่ใช่ RAM ของแอปเป้าหมาย\nไม่อ่านหน้าจอ รหัสผ่าน การสัมผัส process หรือข้อมูลเครือข่ายของแอปอื่น"))
+        body.addView(text("เลือกแอปที่มีสิทธิ์ตรวจสอบ • เปิดเองและหยุดเอง\nบันทึกเวลา/หมายเหตุที่เลือก และ RAM/สถานะการเชื่อมต่อรวมทั้งเครื่องเท่านั้น ไม่ใช่ข้อมูลแอปเป้าหมาย\nไม่อ่านหน้าจอ รหัสผ่าน การสัมผัส process หรือข้อมูลเครือข่ายของแอปอื่น"))
         picks=AndroidAnalyzer(this).apps()
         choice=Spinner(this).apply{
             adapter=ArrayAdapter(this@SessionActivity,android.R.layout.simple_spinner_dropdown_item,

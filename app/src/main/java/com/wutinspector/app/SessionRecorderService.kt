@@ -53,6 +53,17 @@ class SessionRecorderService : Service() {
                     val mem=ActivityManager.MemoryInfo()
                     getSystemService(ActivityManager::class.java)?.getMemoryInfo(mem)
                     s.memory(mem.totalMem,mem.availMem,mem.lowMemory)
+                    val cm=getSystemService(android.net.ConnectivityManager::class.java)
+                    val caps=cm?.getNetworkCapabilities(cm.activeNetwork)
+                    val transport=when{
+                        caps==null->"none"
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)->"vpn"
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)->"wifi"
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)->"cellular"
+                        caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)->"ethernet"
+                        else->"other"
+                    }
+                    s.connectivity(caps!=null,caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)==true,transport)
                 }
                 publish()
                 if(s.isActive) handler.postDelayed(this,5000) else end()

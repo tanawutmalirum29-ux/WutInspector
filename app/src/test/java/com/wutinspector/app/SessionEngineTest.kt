@@ -29,6 +29,14 @@ class SessionEngineTest {
         assertEquals(37,rows.last().details.getInt("markerNumber"))
         assertEquals(2,rows.last().details.length())
     }
+    @Test fun connectivityOnlyRecordsChangedDeviceState(){
+        val rows=mutableListOf<SessionEvent>()
+        val e=SessionEngine("com.example.fixture",{0L},{0L},rows::add)
+        e.connectivity(true,true,"wifi");e.connectivity(true,true,"wifi")
+        e.connectivity(false,false,"none");e.pause();e.connectivity(true,true,"cellular")
+        assertEquals(2,rows.count{it.type=="device_connectivity"})
+        assertEquals("unknown",rows.first{it.type=="device_connectivity"}.details.getString("targetAttribution"))
+    }
     @Test fun durationEventLimitsReserveTerminalRecord() {
         var t=0L
         val rows=mutableListOf<SessionEvent>()
