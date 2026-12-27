@@ -32,7 +32,7 @@ class InspectionTest {
         val out=ByteArrayOutputStream()
         assertThrows(IllegalArgumentException::class.java){boundedCopy(ByteArrayInputStream(ByteArray(100)),out,99)}
         assertEquals(0,out.size())
-        assertEquals(8,boundedCopy(ByteArrayInputStream(ByteArray(8)),out,8))
+        assertEquals(8L,boundedCopy(ByteArrayInputStream(ByteArray(8)),out,8))
     }
     @Test fun reportChecksumsAndNoUnrelatedData(){
         val report=Report(JSONObject().put("package","com.fixture.app"),JSONArray(),JSONObject().put("network","not collected"),listOf("static only"))
